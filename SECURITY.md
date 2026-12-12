@@ -1,0 +1,2 @@
+# Security
+Experimental, synthetic-data-only project. Do not submit patient data or credentials in issues or PRs. Report vulnerabilities privately to repository owner. No clinical deployment until independent security and clinical review. Keep local clinical records in authorized encrypted storage outside GitHub.
