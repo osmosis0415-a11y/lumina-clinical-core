@@ -1,0 +1,32 @@
+name: Dependency audit
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Audit declared Python dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/python" -m pip install pip-audit
+          found=0
+          for manifest in requirements.txt requirements-dev.txt; do
+            if [ -f "$manifest" ]; then
+              found=1
+              "$RUNNER_TEMP/audit/bin/python" -m pip_audit -r "$manifest" --no-deps --disable-pip || exit 1
+            fi
+          done
+          if [ "$found" = 0 ]; then
+            echo '::warning::No requirements manifests; auditing baseline Pillow dependency only.'
+            printf 'Pillow>=11,<13\n' > "$RUNNER_TEMP/baseline.txt"
+            "$RUNNER_TEMP/audit/bin/python" -m pip_audit -r "$RUNNER_TEMP/baseline.txt"
+          fi
+          echo 'Audit covers these Python manifests only; models, OS and JS require separate assessment.'
