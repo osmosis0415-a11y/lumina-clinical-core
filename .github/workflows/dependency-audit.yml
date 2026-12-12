@@ -21,12 +21,12 @@ jobs:
           for manifest in requirements.txt requirements-dev.txt; do
             if [ -f "$manifest" ]; then
               found=1
-              "$RUNNER_TEMP/audit/bin/python" -m pip_audit -r "$manifest" --no-deps --disable-pip || exit 1
+              "$RUNNER_TEMP/audit/bin/python" -m pip_audit -r "$manifest" || exit 1
             fi
           done
           if [ "$found" = 0 ]; then
             echo '::warning::No requirements manifests; auditing baseline Pillow dependency only.'
-            printf 'Pillow>=11,<13\n' > "$RUNNER_TEMP/baseline.txt"
+            printf 'Pillow==13.0.0\n' > "$RUNNER_TEMP/baseline.txt"
             "$RUNNER_TEMP/audit/bin/python" -m pip_audit -r "$RUNNER_TEMP/baseline.txt"
           fi
           echo 'Audit covers these Python manifests only; models, OS and JS require separate assessment.'
