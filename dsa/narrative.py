@@ -103,8 +103,9 @@ def _from_generator(section, items, generator):
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             raise ValueError("Generated claim must list evidence IDs")
         kind = p.get("kind", "fact")
-        if kind not in KINDS:
-            raise ValueError("Invalid claim kind")
+        if kind not in {"fact", "uncertain"}:
+            # Conflicts and missing placeholders are rendered by the engine only.
+            raise ValueError("Generator may only produce fact or uncertain claims")
         out.append(Claim(section, p["text"].strip(), tuple(ids), kind))
     return out
 

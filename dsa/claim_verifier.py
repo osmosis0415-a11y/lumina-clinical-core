@@ -14,11 +14,49 @@ CRITICAL = frozenset({"DOCUMENT_HASH_MISMATCH", "WRONG_ENCOUNTER", "NO_EVIDENCE"
                       "UNSUPPORTED_NUMBER", "NEGATION_DROPPED", "NEGATION_INTRODUCED", "UNCERTAINTY_DROPPED",
                       "CONFLICT_NOT_SURFACED", "MEDICATION_NAME_MISSING", "UNCITED_MEDICATION",
                       "EVIDENCE_CHANGED", "CLAIM_TOO_LONG", "INVALID_PLACEHOLDER", "CONFLICT_CLAIM_INVALID",
-                      "LEDGER_DUPLICATE_FACT_ID", "LEDGER_CROSS_PATIENT", "LEDGER_CROSS_INSTITUTION"})
+                      "LEDGER_DUPLICATE_FACT_ID", "LEDGER_CROSS_PATIENT", "LEDGER_CROSS_INSTITUTION",
+                      "UNSUPPORTED_TERM", "NOT_ENTAILED"})
 
 
 def _drug(field):
     return field.split(".", 1)[1].replace("_", " ").casefold()
+
+
+_WORD = re.compile(r"[a-z]+")
+# Connective and reporting words that add no clinical content. Anything else in a
+# claim must appear in the cited evidence (field labels or values).
+NEUTRAL_WORDS = frozenset("""
+a an the and or but of on in at to for by from with as per was were is are be been being has had have
+this that these those which who whose it its their her his she he they them patient pt
+noted documented recorded reported seen showed shows show found observed revealed
+value values level levels result results reading readings measured
+date dated day days time during while when after before then also
+not no absent negative denies denied nil without none
+uncertain possible possibly probable probably query suspected likely unclear cannot excluded
+documentation event action
+unresolved conflict multiple clinician resolution required
+""".split())
+
+
+def _stem(w):
+    for suf in ("ing", "ed", "es", "s"):
+        if len(w) > len(suf) + 3 and w.endswith(suf):
+            return w[: -len(suf)]
+    return w
+
+
+def _evidence_words(facts):
+    words = set()
+    for f in facts:
+        text = " ".join((f.field.replace("_", " ").replace(".", " "), render_value(f.value), f.verbatim))
+        words |= {_stem(w) for w in _WORD.findall(text.casefold())}
+    return words
+
+
+def _unsupported_terms(text, facts):
+    support = _evidence_words(facts)
+    return sorted({w for w in _WORD.findall(text.casefold())
+                   if len(w) > 1 and w not in NEUTRAL_WORDS and _stem(w) not in support})
 
 
 def _numbers(text):
@@ -51,7 +89,8 @@ def _supported_numbers(facts):
     return allowed | {str(float(n)).rstrip("0").rstrip(".") for n in list(allowed) if "." in n}
 
 
-def verify(document, facts, reconciled):
+def verify(document, facts, reconciled, entailment=None):
+    """entailment: optional local callable(claim_text, [evidence_text]) -> bool."""
     encounter, institution = document["encounter"], document.get("institution")
     usable, packet = usable_facts(encounter, facts, institution)
     by_id = {f.id: f for f in usable}
@@ -99,10 +138,20 @@ def verify(document, facts, reconciled):
             extra = _numbers(_strip_cited_dates(text, cited)) - allowed
             if extra:
                 add("UNSUPPORTED_NUMBER", ref, ", ".join(sorted(extra)))
+            terms = [t for t in _unsupported_terms(text, cited) if t not in {i.casefold() for i in ids}]
+            if terms:
+                add("UNSUPPORTED_TERM", ref, ", ".join(terms))
             continue
         extra = _numbers(_strip_cited_dates(text, cited)) - allowed
         if extra:
             add("UNSUPPORTED_NUMBER", ref, ", ".join(sorted(extra)))
+        terms = _unsupported_terms(text, cited)
+        if terms:
+            add("UNSUPPORTED_TERM", ref, ", ".join(terms))
+        if entailment is not None:
+            evidence = [f"{f.field}: {render_value(f.value)} ({f.assertion})" for f in cited]
+            if entailment(text, evidence) is not True:
+                add("NOT_ENTAILED", ref, text)
         value_text = " ".join(render_value(f.value) for f in cited)
         if all(f.assertion == "absent" for f in cited) and not _NEG.search(text):
             add("NEGATION_DROPPED", ref, text)

@@ -184,11 +184,36 @@ class NarrativeAndVerifierTests(unittest.TestCase):
                                          "diagnosis": [{"text": "Condition A.", "evidence_ids": ["zz"]}]})
         self.assertTrue({"NO_EVIDENCE", "UNKNOWN_EVIDENCE"} <= issues)
 
-    def test_kind_abuse_caught(self):
-        issues = self._verify_generated({
-            "presenting_history": [{"text": "Patient had sepsis.", "evidence_ids": [], "kind": "missing"}],
-            "diagnosis": [{"text": "Condition B 42.", "evidence_ids": ["d1"], "kind": "conflict"}]})
-        self.assertTrue({"INVALID_PLACEHOLDER", "CONFLICT_CLAIM_INVALID", "UNSUPPORTED_NUMBER"} <= issues)
+    def test_generator_cannot_emit_conflict_or_placeholder(self):
+        r = reconcile(ENC, base_case())
+        for kind in ("conflict", "missing"):
+            with self.assertRaises(ValueError):
+                draft(r, None, generator=lambda s, items: [{"text": "x", "evidence_ids": [], "kind": kind}])
+
+    def test_kind_abuse_in_document_caught(self):
+        facts = base_case(); r = reconcile(ENC, facts)
+        doc = draft(r, None)
+        doc["claims"] += [{"section": "hospital_course", "text": "Patient had sepsis.", "evidence_ids": [], "kind": "missing"},
+                          {"section": "diagnosis", "text": "Condition B 42.", "evidence_ids": ["d1"], "kind": "conflict"}]
+        doc["document_hash"] = document_hash(doc)
+        types = {i["type"] for i in verify(doc, facts, r)["issues"]}
+        self.assertTrue({"INVALID_PLACEHOLDER", "CONFLICT_CLAIM_INVALID", "UNSUPPORTED_NUMBER"} <= types)
+
+    def test_new_event_without_numbers_caught(self):
+        issues = self._verify_generated(
+            {"investigations": [{"text": "Hemoglobin 9.4; patient was transfused.", "evidence_ids": ["l1"]}]})
+        self.assertIn("UNSUPPORTED_TERM", issues)
+
+    def test_faithful_paraphrase_passes(self):
+        issues = self._verify_generated(
+            {"investigations": [{"text": "Hemoglobin was 9.4 g/dL on 2026-01-02.", "evidence_ids": ["l1"]}]})
+        self.assertFalse(issues & {"UNSUPPORTED_TERM", "UNSUPPORTED_NUMBER"}, issues)
+
+    def test_entailment_hook(self):
+        out = run(ENC, base_case(), entailment=lambda text, evidence: False)
+        self.assertIn("NOT_ENTAILED", {i["type"] for i in out["verification"]["issues"]})
+        out = run(ENC, base_case(), entailment=lambda text, evidence: True)
+        self.assertEqual(out["verification"]["critical_count"], 0)
 
     def test_uncited_medication_mention_caught(self):
         self.assertIn("UNCITED_MEDICATION", self._verify_generated(
