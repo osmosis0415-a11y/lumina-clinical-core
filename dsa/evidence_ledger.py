@@ -1,9 +1,30 @@
-"""Experimental evidence ledger. Synthetic data only until validated."""
-from dataclasses import dataclass
+"""Experimental evidence ledger. Synthetic data only until validated.
+
+A Fact is one clinician-verified observation tied to its source page and region.
+Nothing here authorizes clinical use; every packet stays DRAFT_ONLY.
+"""
+from dataclasses import dataclass, asdict
 from datetime import date
-from typing import Any
+from typing import Any, Optional
 import json
 import hashlib
+
+ASSERTIONS = frozenset({"present", "absent", "uncertain"})
+# Fields that must hold one value for the whole encounter, whatever the date.
+INVARIANT_FIELDS = frozenset({
+    "patient.sex", "patient.uhid", "patient.name", "patient.dob", "patient.blood_group",
+    "procedure.tubectomy_status", "encounter.admission_date", "encounter.discharge_date",
+})
+# Flags that make the whole packet unsafe to draft from until a human resolves them.
+BLOCKING_FLAGS = frozenset({"DUPLICATE_FACT_ID", "CROSS_PATIENT", "CROSS_INSTITUTION", "CONFLICT"})
+MAX_FACTS = 5000
+MAX_TEXT = 4000
+MAX_VALUE_JSON = 20000
+
+
+def _nonempty_str(v):
+    return isinstance(v, str) and bool(v.strip())
+
 
 @dataclass(frozen=True)
 class Fact:
@@ -14,48 +35,108 @@ class Fact:
     source: str
     page: int
     region: str
-    clinical_date: str
+    clinical_date: Optional[str]  # ISO date as verified, or None when unknown. Never inferred.
     verified_by: str = ""
+    assertion: str = "present"    # present | absent (documented negative) | uncertain
+    institution: str = ""
+    verbatim: str = ""            # original transcription, kept for audit
 
     def __post_init__(self):
-        if not all((self.id,self.encounter,self.field,self.source,self.region)):
+        if not all(_nonempty_str(x) for x in (self.id, self.encounter, self.field, self.source, self.region)):
             raise ValueError("Missing evidence identity")
-        if self.page < 1:
+        if type(self.page) is not int or self.page < 1:
             raise ValueError("Invalid page")
-        date.fromisoformat(self.clinical_date)
-        json.dumps(self.value, allow_nan=False)
+        if self.clinical_date is not None:
+            if not isinstance(self.clinical_date, str):
+                raise ValueError("Invalid clinical date")
+            date.fromisoformat(self.clinical_date)
+        if not isinstance(self.verified_by, str) or not isinstance(self.institution, str):
+            raise ValueError("Invalid verifier or institution")
+        if self.assertion not in ASSERTIONS:
+            raise ValueError("Invalid assertion")
+        if not isinstance(self.verbatim, str) or len(self.verbatim) > MAX_TEXT:
+            raise ValueError("Invalid verbatim text")
+        if any(len(x) > MAX_TEXT for x in (self.id, self.encounter, self.field, self.source, self.region)):
+            raise ValueError("Evidence identity too long")
+        if len(json.dumps(self.value, allow_nan=False)) > MAX_VALUE_JSON:
+            raise ValueError("Value too large")
 
-def assess(encounter, facts):
+    @property
+    def verified(self):
+        return bool(self.verified_by.strip())
+
+    @property
+    def missing(self):
+        return self.value is None or (isinstance(self.value, str) and not self.value.strip())
+
+
+def canonical_value(value):
+    """Comparison key only; original values are always preserved."""
+    if isinstance(value, str):
+        return "s:" + " ".join(value.split()).casefold()
+    return "j:" + json.dumps(value, sort_keys=True, allow_nan=False)
+
+
+def _in_scope(f, encounter, institution):
+    return f.encounter == encounter and (institution is None or f.institution == institution)
+
+
+def assess(encounter, facts, institution=None):
     """Conservative draft checks; not clinical approval."""
+    facts = tuple(facts)
+    if len(facts) > MAX_FACTS:
+        raise ValueError("Too many facts")
     flags = []
-    groups = {}
+    invariant = {}
+    dated = {}
     ids = set()
     for f in facts:
+        if not isinstance(f, Fact):
+            raise ValueError("Facts must be Fact instances")
         if f.id in ids:
             flags.append(("DUPLICATE_FACT_ID", f.id))
         ids.add(f.id)
         if f.encounter != encounter:
             flags.append(("CROSS_PATIENT", f.id))
             continue
-        if not f.verified_by.strip():
+        if institution is not None and f.institution != institution:
+            flags.append(("CROSS_INSTITUTION", f.id))
+            continue
+        if not f.verified:
             flags.append(("UNVERIFIED", f.id))
-        if f.value is None or f.value == "":
+        if f.missing:
             flags.append(("MISSING_VALUE", f.id))
-        # These fields require explicit reconciliation across the encounter.
-        if f.field in {"patient.sex","patient.uhid","procedure.tubectomy_status"}:
-            groups.setdefault(f.field, []).append(f)
-    for field, entries in groups.items():
-        values = {json.dumps(f.value,sort_keys=True) for f in entries}
-        if len(values)>1:
+        if f.field in INVARIANT_FIELDS:
+            invariant.setdefault(f.field, []).append(f)
+        elif f.clinical_date is not None:
+            dated.setdefault((f.field, f.clinical_date), []).append(f)
+    for field, entries in invariant.items():
+        if len({(canonical_value(f.value), f.assertion) for f in entries}) > 1:
             flags.append(("CONFLICT", field))
+    # Same field, same day, one record says present and another says absent.
+    for (field, day), entries in dated.items():
+        if {"present", "absent"} <= {f.assertion for f in entries}:
+            flags.append(("CONFLICT", f"{field}@{day}"))
     return flags
 
-def draft_packet(encounter, facts):
-    facts = tuple(facts)
-    flags = assess(encounter,facts)
-    accepted = [f.__dict__ for f in facts if f.encounter==encounter]
-    canonical = json.dumps(accepted,sort_keys=True,allow_nan=False)
-    return {"encounter":encounter,"facts":accepted,"flags":flags,
-            "evidence_hash":hashlib.sha256(canonical.encode()).hexdigest(),
-            "status":"DRAFT_ONLY","final_export_allowed":False}
 
+def draft_packet(encounter, facts, institution=None):
+    facts = tuple(facts)
+    flags = assess(encounter, facts, institution)
+    accepted = [asdict(f) for f in facts if _in_scope(f, encounter, institution)]
+    flagged = {ref for kind, ref in flags if kind in {"DUPLICATE_FACT_ID", "UNVERIFIED", "MISSING_VALUE"}}
+    usable = [f["id"] for f in accepted if f["id"] not in flagged]
+    canonical = json.dumps(accepted, sort_keys=True, allow_nan=False)
+    return {"encounter": encounter, "institution": institution, "facts": accepted, "flags": flags,
+            "verified_fact_ids": usable,
+            "blocking": any(kind in BLOCKING_FLAGS for kind, _ in flags),
+            "evidence_hash": hashlib.sha256(canonical.encode()).hexdigest(),
+            "status": "DRAFT_ONLY", "final_export_allowed": False}
+
+
+def usable_facts(encounter, facts, institution=None):
+    """Facts that downstream drafting may cite: in scope, verified, unique id, non-empty."""
+    facts = tuple(facts)
+    packet = draft_packet(encounter, facts, institution)
+    keep = set(packet["verified_fact_ids"])
+    return [f for f in facts if _in_scope(f, encounter, institution) and f.id in keep], packet
