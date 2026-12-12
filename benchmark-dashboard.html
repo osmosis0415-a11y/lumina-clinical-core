@@ -1,10 +1,398 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lumina Clinical | Benchmark dashboard</title><style>
-body{font:16px system-ui;background:#f1f5f9;color:#142b38;margin:0}main{max-width:1000px;margin:auto;padding:24px}header{background:#103b47;color:white;padding:24px}section{background:white;padding:20px;border-radius:12px;margin:16px 0}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd}small{color:#526573}.scroll{overflow:auto}input{max-width:100%}button{padding:8px}h1,h2{margin-top:0}</style><header><h1>Lumina Clinical · Development dashboard</h1><div>Branch-only development · offline benchmark · no deployment</div></header><main>
-<section><h2>Development milestones</h2><p>V1 evidence ledger and V2 local vision adapter committed. V3 benchmark framework committed; tests and clinical baseline not yet verified.</p><p>V4–V17 independent clinical modules pending. V18–V20 integration, validation and deployment deferred.</p></section>
-<section><h2>Reference cases</h2><p>Medicine: 10 photographs and a manually typed discharge document (layout and discrepancy reference). OBG: 9 photographs. Original clinical files stay in an authorized local vault.</p><p>Reference answers require clinician approval. No scores are displayed until actual predictions are evaluated.</p></section>
-<section><h2>Version comparison</h2><label>Import aggregate benchmark JSON files <input id="files" type="file" multiple accept=".json"></label> <button id="clear">Clear view</button><p id="status" role="status">Not measured.</p><div class="scroll"><table><thead><tr><th>Version</th><th>Reference</th><th>Exact match</th><th>Missing</th><th>Incorrect</th><th>Critical errors</th><th>Unexpected</th><th>Change</th></tr></thead><tbody id="rows"></tbody></table></div><div id="details"></div><small>Exact match is not clinical accuracy. Compare identical reference hashes only. Final clinical release is disabled.</small></section></main><script>
-const runs=[];const $=id=>document.getElementById(id);
-function render(){const body=$("rows");body.replaceChildren();$("details").replaceChildren();const previous=new Map();for(const r of [...runs].sort((a,b)=>a.timestamp.localeCompare(b.timestamp))){const t=r.totals;const acc=t.correct/t.total;const p=previous.get(r.reference_hash);const row=document.createElement("tr");for(const v of [r.version,r.reference_hash.slice(0,12),(100*acc).toFixed(1)+"%",t.missing,t.incorrect,t.critical_errors,r.unexpected_predictions,p===undefined?"Baseline":((acc-p)*100).toFixed(1)+" pp"]){const td=document.createElement("td");td.textContent=v;row.append(td)}body.append(row);previous.set(r.reference_hash,acc);const detail=document.createElement("p");detail.textContent=r.version+": "+Object.entries(r.categories||{}).map(([k,v])=>k+" "+v.correct+"/"+v.total).join(" · ");$("details").append(detail)}}
-$("files").addEventListener("change",async e=>{let bad=0;for(const f of e.target.files){try{if(f.size>1000000)throw Error();const r=JSON.parse(await f.text());const t=r.totals;if(r.schema!==1||typeof r.version!=="string"||typeof r.timestamp!=="string"||! /^[a-f0-9]{64}$/.test(r.reference_hash)||!t||!["total","correct","missing","incorrect","critical_errors"].every(k=>Number.isSafeInteger(t[k])&&t[k]>=0)||!t.total||t.correct+t.missing+t.incorrect!==t.total||!Number.isSafeInteger(r.unexpected_predictions)||r.unexpected_predictions<0)throw Error();runs.push(r)}catch{bad++}}render();$("status").textContent=runs.length+" run(s) loaded; "+bad+" rejected. Files are read locally."});
-$("clear").onclick=()=>{runs.length=0;render();$("files").value="";$("status").textContent="Not measured."};
-</script></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'">
+<title>Lumina Clinical | Offline Benchmark &amp; LCQI Dashboard</title>
+<style>
+:root{
+  --bg:#f4f7f9;--surface:#ffffff;--ink:#102a36;--muted:#4d6572;
+  --brand:#0d3b46;--brand-soft:#e6f1f4;--border:#d4e0e6;
+  --ok:#047857;--ok-bg:#ecfdf5;--warn:#b45309;--warn-bg:#fffbeb;
+  --danger:#b91c1c;--danger-bg:#fef2f2;--radius:12px;
+}
+*{box-sizing:border-box}
+body{font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);margin:0}
+header{background:var(--brand);color:#fff;padding:20px 16px}
+.wrap{max-width:1120px;margin:0 auto}
+.header-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:1.35rem;letter-spacing:-0.01em}
+.subtitle{margin:4px 0 0;color:#cde4ea;font-size:.9rem}
+.nav-links{display:flex;gap:8px;flex-wrap:wrap}
+.nav-links a{color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.35);padding:7px 12px;border-radius:8px;font-size:.88rem;min-height:40px;display:inline-flex;align-items:center}
+.nav-links a:hover{background:rgba(255,255,255,.12)}
+.banner{background:var(--warn-bg);border-bottom:2px solid #f59e0b;color:#78350f;padding:10px 16px;font-size:.9rem;font-weight:600}
+main{max-width:1120px;margin:0 auto;padding:18px 16px 40px;display:grid;gap:16px}
+section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px}
+h2{margin:0 0 10px;font-size:1.1rem;color:var(--brand)}
+h3{margin:14px 0 8px;font-size:.98rem;color:var(--ink)}
+p{margin:0 0 10px}
+.muted{color:var(--muted);font-size:.9rem}
+.grid-2{display:grid;grid-template-columns:1fr;gap:16px}
+.kpi-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.kpi{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px}
+.kpi-label{font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.kpi-val{font-size:1.3rem;font-weight:700;margin-top:4px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.file-label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--brand-soft);color:var(--brand);padding:10px 12px;border-radius:8px;font-weight:600;border:1px solid #b8d5de}
+input[type="file"]{max-width:100%;font-size:.88rem}
+button{min-height:42px;padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;color:var(--ink);font-weight:600;cursor:pointer}
+button:hover{background:var(--brand-soft)}
+button.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;min-width:740px;font-size:.9rem}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:var(--bg);font-size:.82rem;text-transform:uppercase;letter-spacing:.02em;color:var(--muted)}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.78rem;font-weight:700}
+.badge-ok{background:var(--ok-bg);color:var(--ok)}
+.badge-warn{background:var(--warn-bg);color:var(--warn)}
+.badge-danger{background:var(--danger-bg);color:var(--danger)}
+.alert{padding:10px 12px;border-radius:8px;margin:10px 0;font-size:.9rem}
+.alert-warn{background:var(--warn-bg);border:1px solid #fcd34d;color:#78350f}
+.alert-danger{background:var(--danger-bg);border:1px solid #fca5a5;color:#7f1d1d}
+.alert-ok{background:var(--ok-bg);border:1px solid #6ee7b7;color:#065f46}
+.lcqi-grid{display:grid;grid-template-columns:1fr;gap:10px}
+.lcqi-row{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:8px;border:1px solid var(--border);border-radius:8px}
+.lcqi-row input[type="range"]{width:140px}
+.checks{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:12px 0}
+.checks label{display:inline-flex;align-items:center;gap:6px;min-height:36px}
+.checks input[type="number"]{width:80px;padding:6px 8px;border:1px solid var(--border);border-radius:6px}
+.detail-card{border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-top:8px;background:var(--bg)}
+@media (min-width:720px){
+  .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .lcqi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (min-width:960px){
+  .grid-2{grid-template-columns:1fr 1fr}
+  .lcqi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap header-bar">
+    <div>
+      <h1>Lumina Clinical · Offline Benchmark &amp; Quality Gate Dashboard</h1>
+      <p class="subtitle">Photograph once. Understand accurately. Write professionally. Verify before release.</p>
+    </div>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="/">Clinical Workbench</a>
+      <a href="/dashboard">Benchmark Dashboard</a>
+    </nav>
+  </div>
+</header>
+
+<div class="banner" role="alert">
+  <div class="wrap">BUILD STAGE ONLY · Clinical release permanently blocked · Offline local processing (zero uploads) · Synthetic CI is not clinical proof.</div>
+</div>
+
+<main>
+  <div class="grid-2">
+    <section>
+      <h2>Program Status &amp; Governance</h2>
+      <p><strong>Current Stage:</strong> BUILD (5–15 authorized pilot residents target; designed for future 1,500-bed hospitals).</p>
+      <p class="muted">Synthetic tests verify code behavior only. Frozen Medicine (10-page) and OBG (9-page) reference cases stay strictly in an institution-authorized local vault — never in GitHub.</p>
+      <div class="alert alert-warn">
+        <strong>Clinical Status:</strong> LCQI, real-image critical errors, documentation time saved, and median review time are <strong>NOT MEASURED</strong> until actual local inference runs against clinician-approved frozen references and unseen cases.
+      </div>
+    </section>
+
+    <section>
+      <h2>Quality Targets (Not Achieved Performance)</h2>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-label">LCQI Target</div><div class="kpi-val">&ge; 95 / 100</div></div>
+        <div class="kpi"><div class="kpi-label">Critical Errors</div><div class="kpi-val">0</div></div>
+        <div class="kpi"><div class="kpi-label">Time Reduction</div><div class="kpi-val">&ge; 70%</div></div>
+        <div class="kpi"><div class="kpi-label">Manual Review</div><div class="kpi-val">&le; 10 min</div></div>
+      </div>
+      <p class="muted">Compare only identical <code>reference_hash</code> values. Exact match alone does not penalize fabricated predictions — inspect Unexpected Predictions and Precision below.</p>
+    </section>
+  </div>
+
+  <section aria-labelledby="compare-heading">
+    <h2 id="compare-heading">Version Comparison (Local Metrics JSON)</h2>
+    <div class="controls">
+      <label class="file-label">
+        Import local benchmark JSON files
+        <input id="files" type="file" multiple accept=".json">
+      </label>
+      <button id="clear" type="button">Clear view</button>
+    </div>
+    <p id="status" role="status" class="muted">Not measured. No metrics files loaded.</p>
+    <div id="hash-warning" role="alert"></div>
+
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Version</th>
+            <th>Reference Hash</th>
+            <th>Exact Match</th>
+            <th>Est. Precision</th>
+            <th>Missing</th>
+            <th>Incorrect</th>
+            <th>Critical Errors</th>
+            <th>Unexpected (Hallucination Risk)</th>
+            <th>Delta (Same Hash)</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div id="details"></div>
+    <p class="muted" style="margin-top:12px">Files are parsed strictly in-browser; nothing is transmitted. Final clinical release is disabled.</p>
+  </section>
+
+  <section aria-labelledby="lcqi-heading">
+    <h2 id="lcqi-heading">Provisional LCQI Engineering Gate Calculator (9 Dimensions)</h2>
+    <p class="muted">Mirrors <code>dsa/quality_gate.py</code> weights. Passing the engineering target never authorizes clinical release.</p>
+    <div id="lcqi-inputs" class="lcqi-grid"></div>
+    <div class="checks">
+      <label>Critical errors: <input id="lcqi-crit" type="number" min="0" step="1" value="0"></label>
+      <label><input id="lcqi-unseen" type="checkbox"> Unseen cases evaluated</label>
+      <label><input id="lcqi-reviewed" type="checkbox"> Reference clinician-reviewed</label>
+    </div>
+    <div id="lcqi-result" class="alert alert-warn" role="status"></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const LCQI_WEIGHTS = {
+    facts: 25,
+    handwriting: 15,
+    completeness: 15,
+    investigations: 10,
+    medications: 10,
+    context: 10,
+    writing: 5,
+    contradictions: 5,
+    format: 5
+  };
+
+  const runs = [];
+  const $ = (id) => document.getElementById(id);
+
+  function validateBenchmarkRun(r) {
+    if (!r || typeof r !== "object") return false;
+    const t = r.totals;
+    if (r.schema !== 1) return false;
+    if (typeof r.version !== "string" || !r.version.trim()) return false;
+    if (typeof r.timestamp !== "string" || !r.timestamp.trim()) return false;
+    if (typeof r.reference_hash !== "string" || !/^[a-f0-9]{64}$/.test(r.reference_hash)) return false;
+    if (!t || typeof t !== "object") return false;
+    const keys = ["total", "correct", "missing", "incorrect", "critical_errors"];
+    if (!keys.every((k) => Number.isSafeInteger(t[k]) && t[k] >= 0)) return false;
+    if (!t.total || t.correct + t.missing + t.incorrect !== t.total) return false;
+    if (!Number.isSafeInteger(r.unexpected_predictions) || r.unexpected_predictions < 0) return false;
+    return true;
+  }
+
+  function computePrecision(run) {
+    const t = run.totals;
+    const emitted = t.correct + t.incorrect + run.unexpected_predictions;
+    if (emitted === 0) return 0;
+    return t.correct / emitted;
+  }
+
+  function computeLcqi(scores, criticalErrors, unseenEvaluated, referenceReviewed) {
+    let total = 0;
+    for (const [k, w] of Object.entries(LCQI_WEIGHTS)) {
+      const v = Number(scores[k]);
+      if (!Number.isFinite(v) || v < 0 || v > 1) {
+        throw new Error("Scores must be finite fractions between 0 and 1");
+      }
+      total += v * w;
+    }
+    const crit = Number(criticalErrors);
+    if (!Number.isSafeInteger(crit) || crit < 0) {
+      throw new Error("Invalid critical error count");
+    }
+    return {
+      lcqi: total,
+      engineering_target_met: total >= 95 && crit === 0 && unseenEvaluated === true && referenceReviewed === true,
+      clinical_release_allowed: false
+    };
+  }
+
+  function makeBadge(text, cls) {
+    const span = document.createElement("span");
+    span.className = "badge " + cls;
+    span.textContent = text;
+    return span;
+  }
+
+  function renderRuns() {
+    const body = $("rows");
+    const details = $("details");
+    const warningBox = $("hash-warning");
+    body.replaceChildren();
+    details.replaceChildren();
+    warningBox.replaceChildren();
+
+    const uniqueHashes = new Set(runs.map((r) => r.reference_hash));
+    if (uniqueHashes.size > 1) {
+      const warn = document.createElement("div");
+      warn.className = "alert alert-warn";
+      warn.textContent = "Multiple reference hashes detected (" + uniqueHashes.size + "). Deltas are only computed within identical reference_hash groups.";
+      warningBox.append(warn);
+    }
+
+    const previousByHash = new Map();
+    const sorted = [...runs].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+    for (const r of sorted) {
+      const t = r.totals;
+      const acc = t.correct / t.total;
+      const prec = computePrecision(r);
+      const prev = previousByHash.get(r.reference_hash);
+
+      const tr = document.createElement("tr");
+      const cells = [
+        r.version,
+        r.reference_hash.slice(0, 12),
+        (100 * acc).toFixed(1) + "%",
+        (100 * prec).toFixed(1) + "%",
+        String(t.missing),
+        String(t.incorrect)
+      ];
+
+      for (const value of cells) {
+        const td = document.createElement("td");
+        td.textContent = value;
+        tr.append(td);
+      }
+
+      const critTd = document.createElement("td");
+      critTd.append(makeBadge(String(t.critical_errors), t.critical_errors === 0 ? "badge-ok" : "badge-danger"));
+      tr.append(critTd);
+
+      const extraTd = document.createElement("td");
+      extraTd.append(makeBadge(
+        r.unexpected_predictions > 0 ? r.unexpected_predictions + " extra" : "0",
+        r.unexpected_predictions === 0 ? "badge-ok" : "badge-warn"
+      ));
+      tr.append(extraTd);
+
+      const deltaTd = document.createElement("td");
+      deltaTd.textContent = prev === undefined ? "Baseline" : ((acc - prev) * 100).toFixed(1) + " pp";
+      tr.append(deltaTd);
+
+      body.append(tr);
+      previousByHash.set(r.reference_hash, acc);
+
+      const card = document.createElement("div");
+      card.className = "detail-card";
+      const title = document.createElement("strong");
+      title.textContent = r.version + " (" + r.reference_hash.slice(0, 12) + ") · " + r.timestamp;
+      const catText = document.createElement("div");
+      catText.className = "muted";
+      const cats = Object.entries(r.categories || {})
+        .map(([k, v]) => k + ": " + v.correct + "/" + v.total + (v.critical_errors ? " [" + v.critical_errors + " crit]" : ""))
+        .join(" · ");
+      catText.textContent = cats || "No category breakdown present.";
+      card.append(title, catText);
+      if (r.unexpected_predictions > 0) {
+        const note = document.createElement("div");
+        note.className = "muted";
+        note.textContent = "Note: " + r.unexpected_predictions + " unexpected prediction(s) reduced estimated precision to " + (100 * prec).toFixed(1) + "%.";
+        card.append(note);
+      }
+      details.append(card);
+    }
+  }
+
+  function initLcqiCalculator() {
+    const container = $("lcqi-inputs");
+    const scores = {};
+    for (const [key, weight] of Object.entries(LCQI_WEIGHTS)) {
+      scores[key] = 0;
+      const row = document.createElement("div");
+      row.className = "lcqi-row";
+
+      const label = document.createElement("label");
+      label.setAttribute("for", "lcqi-" + key);
+      label.textContent = key + " (" + weight + "%)";
+
+      const range = document.createElement("input");
+      range.type = "range";
+      range.id = "lcqi-" + key;
+      range.min = "0";
+      range.max = "100";
+      range.value = "0";
+
+      const out = document.createElement("strong");
+      out.id = "lcqi-val-" + key;
+      out.textContent = "0%";
+
+      range.addEventListener("input", () => {
+        scores[key] = Number(range.value) / 100;
+        out.textContent = range.value + "%";
+        updateLcqi();
+      });
+
+      row.append(label, range, out);
+      container.append(row);
+    }
+
+    function updateLcqi() {
+      const crit = Number($("lcqi-crit").value || 0);
+      const unseen = $("lcqi-unseen").checked;
+      const reviewed = $("lcqi-reviewed").checked;
+      const box = $("lcqi-result");
+      try {
+        const res = computeLcqi(scores, crit, unseen, reviewed);
+        box.className = "alert " + (res.engineering_target_met ? "alert-ok" : "alert-warn");
+        box.textContent = "LCQI: " + res.lcqi.toFixed(1) + "/100 · Engineering target met: " +
+          (res.engineering_target_met ? "YES" : "NO") +
+          " · Clinical release allowed: FALSE (BUILD stage).";
+      } catch (err) {
+        box.className = "alert alert-danger";
+        box.textContent = err.message;
+      }
+    }
+
+    $("lcqi-crit").addEventListener("input", updateLcqi);
+    $("lcqi-unseen").addEventListener("change", updateLcqi);
+    $("lcqi-reviewed").addEventListener("change", updateLcqi);
+    updateLcqi();
+  }
+
+  $("files").addEventListener("change", async (e) => {
+    let rejected = 0;
+    for (const f of e.target.files) {
+      try {
+        if (f.size > 1000000) throw new Error("File too large");
+        const parsed = JSON.parse(await f.text());
+        if (!validateBenchmarkRun(parsed)) throw new Error("Schema mismatch");
+        runs.push(parsed);
+      } catch {
+        rejected += 1;
+      }
+    }
+    renderRuns();
+    $("status").textContent = runs.length + " run(s) loaded; " + rejected + " rejected. Files are read locally only.";
+  });
+
+  $("clear").addEventListener("click", () => {
+    runs.length = 0;
+    renderRuns();
+    $("files").value = "";
+    $("status").textContent = "Not measured. No metrics files loaded.";
+  });
+
+  initLcqiCalculator();
+
+  window.__LUMINA_DASHBOARD__ = {
+    LCQI_WEIGHTS,
+    validateBenchmarkRun,
+    computePrecision,
+    computeLcqi
+  };
+})();
+</script>
+</body>
+</html>
