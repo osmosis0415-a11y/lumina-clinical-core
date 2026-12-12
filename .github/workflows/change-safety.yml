@@ -23,7 +23,7 @@ jobs:
           head = os.environ['PR_HEAD']
           paths = pathlib.Path(os.environ['RUNNER_TEMP'], 'paths').read_text().splitlines()
           ownership = {
-            'feature/gpt-architecture': ('contracts/', 'dsa/benchmark.py', 'dsa/quality_gate.py', 'tests/test_benchmark.py', 'tests/test_quality_gate.py', 'tests/test_extraction_contract.py', 'docs/'),
+            'feature/gpt-architecture': ('contracts/', 'dsa/benchmark.py', 'dsa/quality_gate.py', 'tests/test_benchmark.py', 'tests/test_quality_gate.py', 'tests/test_extraction_contract.py', 'tests/test_evidence_v2.py', 'docs/'),
             'feature/claude-clinical-engine': ('dsa/', 'tests/', 'docs/'),
             'feature/neon-multimodal-intelligence': ('dsa/local_vision.py', 'dsa/image_preparation.py', 'dsa/batch_capture.py', 'vision/', 'tests/', 'docs/'),
             'feature/gemini-evaluation': ('benchmarks/', 'evaluation/', 'tests/', 'docs/'),
