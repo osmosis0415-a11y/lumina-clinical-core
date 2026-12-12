@@ -573,6 +573,12 @@ class _LuminaRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         if not self._check_origin():
+            try:
+                length = min(int(self.headers.get("Content-Length", "0")), 4096)
+                if length > 0:
+                    self.rfile.read(length)
+            except Exception:
+                pass
             self._send_json(HTTPStatus.FORBIDDEN, {"error": "CROSS_ORIGIN_REFUSED"})
             return
 
