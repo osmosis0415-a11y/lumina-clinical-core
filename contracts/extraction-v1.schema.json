@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Unverified page extraction interchange proposal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source_sha256",
+    "encounter_id",
+    "candidates"
+  ],
+  "properties": {
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "encounter_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "field",
+          "transcription",
+          "region",
+          "date_as_written",
+          "status"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transcription": {
+            "type": "string"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date_as_written": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "const": "UNVERIFIED"
+          }
+        }
+      }
+    }
+  }
+}
