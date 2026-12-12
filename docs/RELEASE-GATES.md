@@ -1,0 +1,5 @@
+# Release gates
+Status: BUILD ONLY. Clinical release blocked.
+Engineering: reproducible synthetic CI, actual frozen clinician-adjudicated reference and unseen case evaluation, LCQI >=95/100, zero critical errors on evaluation, tested evidence links and version-specific human approvals. Two reference cases are not sufficient validation. No measured clinical score yet.
+Legal/security: appropriate hospital authorization, data-processing agreement, applicable regulatory classification and permissions, security audit, encryption, role and tenant isolation, incident response, retention and recovery, licence review and independent clinical validation. Legal drafts are not certifications. No real patient processing until authorization and applicable reviews. No automatic training on patient records. No identifiable data in external development services or GitHub.
+Commercial: validate time savings and adoption, assess cost and willingness to pay before scaling. No public deployment or integration without explicit founder approval.
