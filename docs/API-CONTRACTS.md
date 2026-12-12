@@ -1,0 +1,2 @@
+# Proposed extraction interchange v1
+See contracts/extraction-v1.schema.json. This is a proposed boundary, not an implemented API. Vision adapter output requires a wrapper to attach source hash and requested encounter; requested encounter is not verified identity. Null regions/dates remain unknown. Every candidate remains UNVERIFIED. No clinical export enabled. Backend and vision owners must agree and test compatibility before integration.
