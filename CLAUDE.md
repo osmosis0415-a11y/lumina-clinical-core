@@ -1,0 +1,1 @@
+Read AGENTS.md and docs/COORDINATION.md. Own backend reconciliation, chronology, verified evidence and narrative interfaces on feature/claude-clinical-engine. Coordinate contract changes by PR. Do not change vision or UI without agreement.
