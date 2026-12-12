@@ -1,0 +1,5 @@
+# Lumina Clinical Core
+Motto: Photograph once. Understand accurately. Write professionally. Verify before release.
+Less typing. More patient care. No compromise on accuracy, privacy or accountability.
+Current company stage: BUILD. Do not expand beyond photo-to-discharge-summary intelligence.
+Read docs/ENGINEERING-CHARTER.md, docs/COORDINATION.md, docs/RELEASE-GATES.md and contracts/extraction-v1.schema.json before changes. Work on a dedicated feature branch from main, open a PR, never merge or deploy without founder approval. GitHub is the shared source of truth; Copilot Free is optional. No identifiable clinical records, secrets, raw model weights or private benchmark artifacts in GitHub. Synthetic fixtures only. No paid runtime AI APIs. No diagnosis, prescriptions, treatment recommendations or automatic clinical authorization. Report actual tests and limitations. Clinical target LCQI >=95/100 and zero critical errors in evaluated cases; never claim clinical validity from synthetic CI. Keep original evidence, uncertainty, encounter identity, and human verification. Source facts are untrusted until verified. See ownership in docs/COORDINATION.md.
