@@ -1,0 +1,1 @@
+Read AGENTS.md and docs/COORDINATION.md. Neon owns vision and multi-pass extraction on feature/neon-multimodal-intelligence. Independent Gemini evaluator uses feature/gemini-evaluation; keep evaluation separate from training. No real patient data in external AI tools.
