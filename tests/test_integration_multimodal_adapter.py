@@ -183,7 +183,7 @@ class MultimodalAdapterIntegrationTests(unittest.TestCase):
         gate = assess_quality(dict.fromkeys(WEIGHTS, 0.96), 0, True, True)
         combined = separate_fixture_cqi_from_lcqi(fixture_summary, gate)
         self.assertTrue(combined["clinical_lcqi"]["measured"])
-        self.assertEqual(combined["clinical_lcqi"]["lcqi_score"], 96.0)
+        self.assertAlmostEqual(combined["clinical_lcqi"]["lcqi_score"], 96.0, places=6)
         self.assertFalse(combined["clinical_release_allowed"])
 
 
