@@ -1,0 +1,1 @@
+Follow AGENTS.md and docs/COORDINATION.md. Copilot Free is optional. Review for evidence traceability, tenant isolation, regression and clinical release blockers. No autonomous merge or deployment. Synthetic data only.
