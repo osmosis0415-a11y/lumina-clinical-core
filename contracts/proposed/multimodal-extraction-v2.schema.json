@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lumina-clinical.local/contracts/proposed/multimodal-extraction-v2.schema.json",
+  "title": "Proposed Multimodal Extraction Contract v2 (Unverified)",
+  "description": "Versioned proposal extending extraction-v1 with institution/encounter scope, EXIF-aware evidence anchors, medication event types, lab numerical verification, and quarantine tracking. Requires GPT/Claude/Neon agreement before promotion.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "institution_id",
+    "encounter_id",
+    "document_id",
+    "source_sha256",
+    "document_type",
+    "document_type_confidence",
+    "processing_metadata",
+    "safety_governance",
+    "deduplication",
+    "quality_assessment",
+    "audit_report",
+    "extracted_identity_hints",
+    "clinical_sections",
+    "entities",
+    "medications",
+    "tables",
+    "quarantined_items"
+  ],
+  "properties": {
+    "schema_version": { "const": "2.0.0-proposed" },
+    "institution_id": { "type": "string", "minLength": 1 },
+    "encounter_id": { "type": "string", "minLength": 1 },
+    "document_id": { "type": "string", "minLength": 1 },
+    "source_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "document_type": {
+      "type": "string",
+      "enum": [
+        "handwritten_case_sheet",
+        "medication_chart",
+        "investigation_report",
+        "operative_note",
+        "mixed_or_unknown"
+      ]
+    },
+    "document_type_confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+    "processing_metadata": { "type": "object" },
+    "safety_governance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auto_approved",
+        "review_status",
+        "clinician_verification_required",
+        "final_export_allowed",
+        "identity_status",
+        "quarantine_status",
+        "phi_detected",
+        "phi_flags",
+        "safety_warnings"
+      ],
+      "properties": {
+        "auto_approved": { "const": false },
+        "review_status": { "const": "PENDING_CLINICIAN_REVIEW" },
+        "clinician_verification_required": { "const": true },
+        "final_export_allowed": { "const": false },
+        "identity_status": {
+          "type": "string",
+          "enum": ["UNVERIFIED", "QUARANTINED_POSSIBLE_WRONG_PATIENT"]
+        },
+        "quarantine_status": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "QUARANTINED_FAILED_QUALITY",
+            "QUARANTINED_POSSIBLE_WRONG_PATIENT",
+            "QUARANTINED_UNGROUNDED_OUTPUT"
+          ]
+        },
+        "phi_detected": { "type": "boolean" },
+        "phi_flags": { "type": "array", "items": { "type": "string" } },
+        "safety_warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "deduplication": { "type": "object" },
+    "quality_assessment": { "type": "object" },
+    "audit_report": { "type": "object" },
+    "extracted_identity_hints": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "clinical_sections": { "type": "array" },
+    "entities": { "type": "array" },
+    "medications": { "type": "array" },
+    "tables": { "type": "array" },
+    "quarantined_items": { "type": "array" }
+  }
+}
