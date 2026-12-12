@@ -4,163 +4,510 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'">
-<title>Lumina Clinical | Local Clinical Verification Workbench</title>
+<title>Resident Dashboard &amp; Verification Workbench — Lumina Clinical</title>
 <style>
 :root{
-  --bg:#f4f7f9;--surface:#ffffff;--ink:#102a36;--muted:#4d6572;
-  --brand:#0d3b46;--brand-soft:#e6f1f4;--border:#d4e0e6;
-  --ok:#047857;--ok-bg:#ecfdf5;--warn:#b45309;--warn-bg:#fffbeb;
-  --danger:#b91c1c;--danger-bg:#fef2f2;--radius:12px;
+  --bg:#F8FAFC;--surface:#FFFFFF;--surface-subtle:#F1F5F9;--surface-hover:#E2E8F0;
+  --primary:#0F172A;--on-primary:#FFFFFF;--accent:#0D9488;--on-accent:#FFFFFF;
+  --ink:#1E293B;--muted:#64748B;--border:#E2E8F0;--border-strong:#CBD5E1;
+  --ok:#14532D;--ok-bg:#DCFCE7;--ok-dot:#16A34A;
+  --warn:#78350F;--warn-bg:#FEF3C7;--warn-dot:#D97706;
+  --crit:#7F1D1D;--crit-bg:#FEE2E2;--crit-dot:#DC2626;
+  --accent-bg:#CCFBF1;--accent-ink:#134E4A;
+  --r-sm:4px;--r-def:6px;--r-md:8px;--r-full:9999px;
+  --font-sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"Source Code Pro",ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+html.dark{
+  --bg:#0B1120;--surface:#0F172A;--surface-subtle:#1E293B;--surface-hover:#334155;
+  --primary:#F8FAFC;--on-primary:#0F172A;--accent:#2DD4BF;--on-accent:#0F172A;
+  --ink:#F1F5F9;--muted:#94A3B8;--border:#1E293B;--border-strong:#334155;
+  --ok:#86EFAC;--ok-bg:#052E16;--ok-dot:#22C55E;
+  --warn:#FCD34D;--warn-bg:#451A03;--warn-dot:#F59E0B;
+  --crit:#FCA5A5;--crit-bg:#450A0A;--crit-dot:#EF4444;
+  --accent-bg:#134E4A;--accent-ink:#99F6E4;
 }
 *{box-sizing:border-box}
-body{font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);margin:0}
-header{background:var(--brand);color:#fff;padding:18px 16px}
-.wrap{max-width:1200px;margin:0 auto}
-.header-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
-header h1{margin:0;font-size:1.3rem}
-.motto{margin:4px 0 0;color:#cde4ea;font-size:.88rem}
-.nav-links{display:flex;gap:8px;flex-wrap:wrap}
-.nav-links a{color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.35);padding:7px 12px;border-radius:8px;font-size:.88rem;min-height:40px;display:inline-flex;align-items:center}
-.nav-links a:hover{background:rgba(255,255,255,.12)}
-.banner{background:var(--danger-bg);border-bottom:2px solid #ef4444;color:#7f1d1d;padding:10px 16px;font-size:.88rem;font-weight:600}
-main{max-width:1200px;margin:0 auto;padding:16px 16px 48px;display:grid;gap:16px}
-.layout{display:grid;grid-template-columns:1fr;gap:16px}
-section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
-h2{margin:0 0 10px;font-size:1.06rem;color:var(--brand)}
-h3{margin:12px 0 6px;font-size:.95rem}
-.muted{color:var(--muted);font-size:.88rem}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.stack{display:grid;gap:10px}
-label{display:grid;gap:4px;font-size:.88rem;font-weight:600}
-input,select,textarea{width:100%;min-height:42px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font:inherit;background:#fff;color:var(--ink)}
-textarea{min-height:76px;resize:vertical}
-button{min-height:42px;padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;color:var(--ink);font-weight:600;cursor:pointer}
-button.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
-button.danger{background:var(--danger-bg);color:var(--danger);border-color:#fca5a5}
-button:disabled{opacity:.55;cursor:not-allowed}
-.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.76rem;font-weight:700}
-.badge-unverified{background:var(--warn-bg);color:var(--warn)}
-.badge-verified{background:var(--ok-bg);color:var(--ok)}
-.badge-danger{background:var(--danger-bg);color:var(--danger)}
-.badge-neutral{background:var(--brand-soft);color:var(--brand)}
-.card{border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--bg);display:grid;gap:8px}
-.alert{padding:10px 12px;border-radius:8px;font-size:.88rem;border:1px solid var(--border)}
-.alert-ok{background:var(--ok-bg);border-color:#6ee7b7;color:#065f46}
-.alert-warn{background:var(--warn-bg);border-color:#fcd34d;color:#78350f}
-.alert-danger{background:var(--danger-bg);border-color:#fca5a5;color:#7f1d1d}
-.preview-img{max-width:100%;max-height:260px;object-fit:contain;border:1px solid var(--border);border-radius:8px;background:#fff}
-.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.82rem;word-break:break-all}
-.split{display:grid;grid-template-columns:1fr;gap:12px}
-@media (min-width:768px){
-  .split{grid-template-columns:1fr 1fr}
+[hidden]{display:none !important}
+body{margin:0;font:400 14px/20px var(--font-sans);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+.tabular{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--font-mono);font-size:12px;line-height:16px;font-weight:500;word-break:break-all}
+.muted{color:var(--muted)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* App Shell */
+.shell{min-height:100vh;display:flex;flex-direction:column}
+.backdrop{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:30}
+.sidebar{
+  position:fixed;inset:0 auto 0 0;width:240px;z-index:40;
+  background:var(--surface);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;justify-content:space-between;
+  transform:translateX(-100%);transition:transform 200ms cubic-bezier(.2,0,0,1);
+}
+.sidebar.open{transform:translateX(0)}
+.side-brand{padding:16px;border-bottom:1px solid var(--border)}
+.brand-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.brand-mark{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;letter-spacing:-.01em;color:var(--primary)}
+.brand-icon{width:28px;height:28px;border-radius:var(--r-def);background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex-shrink:0}
+.unit-pill{
+  width:100%;padding:8px 10px;border-radius:var(--r-def);border:1px solid var(--border);
+  background:var(--surface-subtle);text-align:left;display:flex;flex-direction:column;gap:2px;
+}
+.unit-title{font-size:12px;font-weight:600;color:var(--ink)}
+.unit-sub{font-size:11px;color:var(--muted)}
+
+.nav{padding:12px;display:flex;flex-direction:column;gap:4px}
+.nav a{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:8px 12px;border-radius:var(--r-def);text-decoration:none;
+  color:var(--ink);font-size:14px;font-weight:500;min-height:38px;
+  transition:background-color 100ms ease-out,color 100ms ease-out;
+}
+.nav a:hover{background:var(--surface-subtle)}
+.nav a[aria-current="page"]{background:var(--accent-bg);color:var(--accent-ink);font-weight:600}
+.nav-left{display:flex;align-items:center;gap:10px}
+.nav-count{font-family:var(--font-mono);font-size:12px;color:var(--muted)}
+.nav-badge{
+  min-width:22px;height:22px;padding:0 6px;border-radius:var(--r-full);
+  background:var(--warn-bg);color:var(--warn);font-size:11px;font-weight:600;
+  display:inline-flex;align-items:center;justify-content:center;
+}
+
+.side-foot{padding:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
+.theme-btn{
+  width:100%;display:flex;align-items:center;justify-content:space-between;
+  padding:7px 10px;border-radius:var(--r-def);border:1px solid var(--border);
+  background:var(--surface-subtle);color:var(--ink);font:500 12px/16px var(--font-sans);cursor:pointer;min-height:36px;
+}
+.theme-btn:hover{background:var(--surface-hover)}
+.user-card{display:flex;align-items:center;gap:10px;padding:4px 6px}
+.avatar{
+  width:32px;height:32px;border-radius:var(--r-full);background:var(--primary);color:var(--on-primary);
+  display:grid;place-items:center;font-size:12px;font-weight:600;flex-shrink:0;
+}
+.user-name{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-role{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Main Column */
+.main-col{flex:1;min-width:0;display:flex;flex-direction:column}
+.gov-bar{
+  background:var(--crit-bg);color:var(--crit);border-bottom:1px solid var(--border);
+  padding:8px 16px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+}
+.topbar{
+  position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);
+  padding:12px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+}
+.topbar-left{display:flex;align-items:center;gap:12px;min-width:0}
+.topbar h1{margin:0;font-size:18px;line-height:24px;font-weight:600;letter-spacing:-.01em;color:var(--primary)}
+.topbar-sub{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.topbar-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+.search-wrap{position:relative;width:100%;max-width:260px}
+.search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none;display:flex}
+.search-wrap input{padding-left:34px}
+
+.content{flex:1;padding:16px;max-width:1440px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+
+/* KPI Strip */
+.kpi-grid{display:grid;grid-template-columns:1fr;gap:12px}
+.card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
+  padding:16px;display:flex;flex-direction:column;gap:10px;
+}
+.card-subtle{background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--r-def);padding:12px;display:flex;flex-direction:column;gap:8px}
+.kpi-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.kpi-title{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
+.kpi-sub{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.kpi-num{font-size:24px;line-height:28px;font-weight:700;color:var(--primary);letter-spacing:-.02em}
+.kpi-foot{margin:0;font-size:12px;color:var(--muted)}
+
+/* 12-Col Grid */
+.grid-12{display:grid;grid-template-columns:1fr;gap:20px;align-items:start}
+.col-main,.col-side{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+/* Controls & Inputs */
+input,select,textarea{
+  width:100%;min-height:38px;padding:7px 10px;border:1px solid var(--border-strong);
+  border-radius:var(--r-def);background:var(--bg);color:var(--ink);font:inherit;
+}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+label.field{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--ink)}
+button{
+  min-height:38px;padding:7px 12px;border-radius:var(--r-def);border:1px solid var(--border-strong);
+  background:var(--surface);color:var(--ink);font:500 13px/18px var(--font-sans);cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  transition:background-color 100ms ease-out,opacity 100ms ease-out;
+}
+button:hover:not(:disabled){background:var(--surface-subtle)}
+button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+button.primary:hover:not(:disabled){opacity:.92;background:var(--accent)}
+button.navy{background:var(--primary);color:var(--on-primary);border-color:var(--primary);font-weight:600}
+button.navy:hover:not(:disabled){opacity:.92;background:var(--primary)}
+button.danger{background:var(--crit-bg);color:var(--crit);border-color:var(--crit-dot);font-weight:600}
+button.icon-btn{width:36px;height:36px;padding:0;border-color:var(--border)}
+button:disabled{opacity:.5;cursor:not-allowed}
+
+/* Badges & Alerts */
+.badge{
+  display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:var(--r-sm);
+  font-size:11px;line-height:16px;font-weight:600;width:max-content;white-space:nowrap;
+}
+.badge-ok{background:var(--ok-bg);color:var(--ok)}
+.badge-warn{background:var(--warn-bg);color:var(--warn)}
+.badge-crit{background:var(--crit-bg);color:var(--crit)}
+.badge-accent{background:var(--accent-bg);color:var(--accent-ink)}
+.dot{width:7px;height:7px;border-radius:var(--r-full);display:inline-block;flex-shrink:0}
+.dot-ok{background:var(--ok-dot)}.dot-warn{background:var(--warn-dot)}.dot-crit{background:var(--crit-dot)}.dot-accent{background:var(--accent)}
+
+.alert{padding:10px 12px;border-radius:var(--r-def);font-size:13px;border:1px solid var(--border);display:flex;align-items:flex-start;gap:8px}
+.alert-ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok-dot)}
+.alert-warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-dot)}
+.alert-crit{background:var(--crit-bg);color:var(--crit);border-color:var(--crit-dot)}
+
+/* Table & Filter Pills */
+.section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.section-head h2{margin:0;font-size:16px;line-height:22px;font-weight:600;color:var(--primary)}
+.section-head p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pill{min-height:30px;padding:4px 10px;font-size:12px;border-radius:var(--r-def);border:1px solid var(--border);background:var(--surface);color:var(--ink)}
+.pill[aria-selected="true"]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.table-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);overflow-x:auto}
+table{width:100%;border-collapse:collapse;text-align:left;min-width:580px}
+thead{background:var(--surface-subtle);border-bottom:1px solid var(--border)}
+th{padding:10px 12px;font-size:12px;font-weight:600;color:var(--ink)}
+td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:var(--surface-subtle)}
+tbody tr.selected{background:var(--accent-bg)}
+
+.dropzone{
+  border:1px dashed var(--border-strong);border-radius:var(--r-def);padding:14px;
+  background:var(--bg);display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;
+}
+.preview-img{max-width:100%;max-height:220px;object-fit:contain;border:1px solid var(--border);border-radius:var(--r-def);background:var(--surface)}
+.form-grid{display:grid;grid-template-columns:1fr;gap:10px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.stack{display:flex;flex-direction:column;gap:10px}
+.audit-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.audit-list li{padding:8px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:10px;font-size:12px}
+.audit-list li:first-child{padding-top:0}
+.audit-list li:last-child{border-bottom:none;padding-bottom:0}
+
+@media (min-width:640px){
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (min-width:1024px){
-  .layout{grid-template-columns:360px 1fr;align-items:start}
+  .shell{flex-direction:row}
+  .sidebar{position:static;transform:none;min-height:100vh;flex-shrink:0}
+  .backdrop,.mobile-only{display:none !important}
+  .topbar{padding:14px 24px}
+  .content{padding:24px}
+}
+@media (min-width:1280px){
+  .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .grid-12{grid-template-columns:minmax(0,8fr) minmax(0,4fr)}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important;animation:none !important}
 }
 </style>
 </head>
 <body>
-<header>
-  <div class="wrap header-bar">
+<div class="shell">
+  <div id="mobile-backdrop" class="backdrop" hidden aria-hidden="true"></div>
+
+  <aside id="app-sidebar" class="sidebar" aria-label="Workspace sidebar">
     <div>
-      <h1>Lumina Clinical · Local Verification Workbench</h1>
-      <p class="motto">Photograph once. Understand accurately. Write professionally. Verify before release.</p>
-    </div>
-    <nav class="nav-links" aria-label="Primary">
-      <a href="/">Clinical Workbench</a>
-      <a href="/dashboard">Benchmark Dashboard</a>
-    </nav>
-  </div>
-</header>
-
-<div class="banner" role="alert">
-  <div class="wrap">BUILD STAGE ONLY · Local loopback inference only · Mandatory human verification · No autonomous diagnosis/treatment · Clinical export permanently blocked.</div>
-</div>
-
-<main>
-  <div id="server-status" class="alert alert-warn" role="status">Checking local loopback server...</div>
-
-  <div class="layout">
-    <div class="stack">
-      <section aria-labelledby="auth-heading">
-        <h2 id="auth-heading">1. Single-Session Auth</h2>
-        <p class="muted">One active session per resident. New sign-in immediately revokes any previous session. Token stays in memory only.</p>
-        <div id="session-badge" class="alert alert-warn">Not signed in.</div>
-        <form id="login-form" class="stack">
-          <label>User ID
-            <input id="user-id" type="text" autocomplete="username" placeholder="res_demo_01" required>
-          </label>
-          <label>Pilot Passcode
-            <input id="passcode" type="password" autocomplete="current-password" placeholder="synthetic-resident-pass" required>
-          </label>
-          <div class="row">
-            <button type="submit" class="primary">Sign In (Single Session)</button>
-            <button id="logout-btn" type="button" disabled>Sign Out</button>
+      <div class="side-brand">
+        <div class="brand-row">
+          <div class="brand-mark">
+            <span class="brand-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+            </span>
+            <span>LUMINA CLINICAL</span>
           </div>
-        </form>
-      </section>
+          <button id="close-sidebar-btn" type="button" class="icon-btn mobile-only" aria-label="Close navigation">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="unit-pill">
+          <span id="unit-name" class="unit-title">Local Pilot Workspace</span>
+          <span id="unit-sub" class="unit-sub">Offline Loopback · BUILD Stage</span>
+        </div>
+      </div>
 
-      <section aria-labelledby="enc-heading">
-        <h2 id="enc-heading">2. Assigned Encounter</h2>
-        <p class="muted">Server-side RBAC + institution isolation. Requested encounter is never verified identity until a human confirms it.</p>
-        <label>Active Encounter
-          <select id="encounter-select" disabled></select>
+      <nav class="nav" aria-label="Primary navigation">
+        <a href="/" aria-current="page">
+          <span class="nav-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+            <span>Resident Workbench</span>
+          </span>
+          <span id="nav-enc-count" class="nav-count tabular">0</span>
+        </a>
+        <a href="#verification-panel">
+          <span class="nav-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span>Verification Queue</span>
+          </span>
+          <span id="nav-unverified-badge" class="nav-badge tabular">0</span>
+        </a>
+        <a href="#draft-panel">
+          <span class="nav-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>
+            <span>Discharge Draft</span>
+          </span>
+        </a>
+        <a href="#capture-panel">
+          <span class="nav-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span>Document Capture</span>
+          </span>
+        </a>
+        <a href="/dashboard">
+          <span class="nav-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+            <span>Benchmark &amp; LCQI</span>
+          </span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="side-foot">
+      <button id="theme-toggle-btn" type="button" class="theme-btn">
+        <span class="nav-left">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <span id="theme-label">Dark Mode</span>
+        </span>
+        <span class="mono">Alt+T</span>
+      </button>
+      <div class="user-card">
+        <div id="user-avatar" class="avatar">--</div>
+        <div style="min-width:0">
+          <div id="user-name" class="user-name">Signed Out</div>
+          <div id="user-role" class="user-role">Single-session auth required</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <div class="gov-bar" role="alert">
+      <span class="dot dot-crit" aria-hidden="true"></span>
+      <span>BUILD STAGE ONLY · Local loopback processing · Mandatory human verification · No autonomous diagnosis or treatment · Clinical export permanently blocked.</span>
+    </div>
+
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="open-sidebar-btn" type="button" class="icon-btn mobile-only" aria-label="Open navigation">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+        </button>
+        <div>
+          <h1>Resident Dashboard</h1>
+          <p class="topbar-sub">Photograph once. Understand accurately. Write professionally. Verify before release.</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <label class="search-wrap">
+          <span class="sr-only">Search encounters or candidates</span>
+          <span class="search-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          </span>
+          <input id="dashboard-search" type="search" placeholder="Search encounter, field...">
         </label>
-        <div class="row" style="margin-top:10px">
-          <button id="refresh-btn" type="button" disabled>Refresh Encounter</button>
-        </div>
+        <button id="focus-capture-btn" type="button" class="primary">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span>Capture Document</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="content">
+      <div id="server-status" class="alert alert-warn" role="status">Checking local loopback server...</div>
+
+      <!-- KPI Strip -->
+      <section class="kpi-grid" aria-label="Workspace metrics">
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">Assigned Encounters</h2><p class="kpi-sub">Institution-scoped</p></div>
+            <span id="kpi-encounters" class="kpi-num tabular">0</span>
+          </div>
+          <p class="kpi-foot">Deny-by-default server RBAC</p>
+        </article>
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">Captured Pages</h2><p class="kpi-sub">Active encounter</p></div>
+            <span id="kpi-pages" class="kpi-num tabular">0</span>
+          </div>
+          <p class="kpi-foot">SHA-256 deduplicated locally</p>
+        </article>
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">Unverified Queue</h2><p class="kpi-sub">Human sign-off required</p></div>
+            <span id="kpi-unverified" class="kpi-num tabular">0</span>
+          </div>
+          <span id="kpi-flags-badge" class="badge badge-warn">0 Blocking Flags</span>
+        </article>
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">Verified Facts</h2><p class="kpi-sub">Evidence-linked draft</p></div>
+            <span id="kpi-verified" class="kpi-num tabular">0</span>
+          </div>
+          <span class="badge badge-crit">Export Blocked (BUILD)</span>
+        </article>
       </section>
 
-      <section aria-labelledby="capture-heading">
-        <h2 id="capture-heading">3. Photograph &amp; Prepare Page</h2>
-        <p class="muted">Prepares local image derivative, preserves original SHA-256, checks low-resolution/dark/contrast warnings, and detects exact duplicates.</p>
-        <form id="capture-form" class="stack">
-          <label>Select or capture clinical page photo (PNG/JPG/WEBP)
-            <input id="page-file" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" required>
-          </label>
-          <img id="page-preview" class="preview-img" alt="Selected page preview" hidden>
-          <label>Synthetic Candidate Field (optional local test)
-            <input id="cand-field" type="text" placeholder="e.g. lab.hemoglobin">
-          </label>
-          <label>Verbatim Transcription (optional)
-            <input id="cand-text" type="text" placeholder="e.g. Hb 9.4 g/dL">
-          </label>
-          <label>Page Region (optional — null stays unknown)
-            <input id="cand-region" type="text" placeholder="e.g. row 2, lab table">
-          </label>
-          <label>Date As Written (optional — never auto-parsed)
-            <input id="cand-date" type="text" placeholder="e.g. 12/01">
-          </label>
-          <button type="submit" class="primary" id="capture-submit" disabled>Prepare &amp; Queue UNVERIFIED Page</button>
-        </form>
-        <div id="capture-msg" class="muted" role="status"></div>
-      </section>
-    </div>
+      <!-- 12-Column Main Grid -->
+      <div class="grid-12">
+        <div class="col-main">
+          <!-- Assigned Encounters Table -->
+          <section class="stack" aria-labelledby="queue-heading">
+            <div class="section-head">
+              <div>
+                <h2 id="queue-heading">Assigned Encounters Queue</h2>
+                <p>Synthetic opaque identifiers only. Requested encounter is never verified identity until a human confirms it.</p>
+              </div>
+              <div class="row">
+                <div class="pills" role="tablist" aria-label="Filter queue">
+                  <button type="button" role="tab" aria-selected="true" data-filter="all" class="pill queue-filter-btn">All</button>
+                  <button type="button" role="tab" aria-selected="false" data-filter="pending" class="pill queue-filter-btn">Review Required</button>
+                  <button type="button" role="tab" aria-selected="false" data-filter="quarantined" class="pill queue-filter-btn">Quarantined</button>
+                </div>
+                <button id="refresh-btn" type="button" disabled>Refresh</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Encounter ID</th>
+                    <th scope="col">Institution</th>
+                    <th scope="col">Pages / Verified</th>
+                    <th scope="col">Clinical State</th>
+                    <th scope="col" style="text-align:right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="encounter-rows">
+                  <tr><td colspan="5" class="muted">Sign in with a local pilot session to load assigned encounters.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-    <div class="stack">
-      <section aria-labelledby="verify-heading">
-        <h2 id="verify-heading">4. Mandatory Human Verification Queue</h2>
-        <p class="muted">Every extracted candidate arrives <strong>UNVERIFIED</strong>. Confirm the patient encounter identity, exact value, region, and ISO clinical date from the source page — or quarantine mismatched pages.</p>
-        <div id="pages-list" class="stack">
-          <p class="muted">Sign in and select an encounter to view captured pages and candidates.</p>
-        </div>
-      </section>
+          <!-- Mandatory Human Verification Panel -->
+          <section id="verification-panel" class="card" aria-labelledby="verify-heading">
+            <div class="section-head">
+              <div>
+                <h2 id="verify-heading">Mandatory Human Verification Queue</h2>
+                <p>Every extracted candidate arrives UNVERIFIED. Confirm encounter identity, exact value, region, and ISO clinical date from source — or quarantine mismatched pages.</p>
+              </div>
+            </div>
+            <div id="pages-list" class="stack">
+              <p class="muted">Select an encounter to inspect captured pages and candidates.</p>
+            </div>
+          </section>
 
-      <section aria-labelledby="draft-heading">
-        <h2 id="draft-heading">5. Evidence-Linked Discharge Draft</h2>
-        <div class="row" style="justify-content:space-between;margin-bottom:10px">
-          <span class="badge badge-neutral">DRAFT_ONLY · Clinician Verification Required</span>
-          <button id="export-btn" type="button" class="danger" disabled title="Blocked during BUILD stage">Clinical Export Blocked (BUILD)</button>
+          <!-- Evidence-Linked Discharge Draft -->
+          <section id="draft-panel" class="card" aria-labelledby="draft-heading">
+            <div class="section-head">
+              <div>
+                <h2 id="draft-heading">Evidence-Linked Discharge Draft</h2>
+                <p>Source-linked verified facts only. Empty sections remain explicitly undocumented.</p>
+              </div>
+              <div class="row">
+                <span class="badge badge-accent">DRAFT_ONLY</span>
+                <button id="export-btn" type="button" class="danger" disabled title="Blocked during BUILD stage">Export PDF (Blocked)</button>
+              </div>
+            </div>
+            <div id="draft-flags" class="stack"></div>
+            <div id="draft-meta" class="mono muted"></div>
+            <div id="draft-facts" class="stack">
+              <p class="muted">[Not documented in verified evidence]</p>
+            </div>
+          </section>
         </div>
-        <div id="draft-flags" class="stack"></div>
-        <div id="draft-meta" class="muted mono" style="margin:8px 0"></div>
-        <div id="draft-facts" class="stack">
-          <p class="muted">No verified facts in draft yet.</p>
-        </div>
-      </section>
-    </div>
+
+        <aside class="col-side" aria-label="Session, document capture, and audit trail">
+          <!-- Single-Session Auth -->
+          <section class="card" aria-labelledby="auth-heading">
+            <div class="section-head">
+              <div>
+                <h2 id="auth-heading">Single-Session Auth</h2>
+                <p>One active session per user. New sign-in immediately revokes prior tokens. Token stays in memory only.</p>
+              </div>
+            </div>
+            <div id="session-badge" class="alert alert-warn">Not signed in.</div>
+            <form id="login-form" class="stack">
+              <label class="field">User ID
+                <input id="user-id" type="text" autocomplete="username" placeholder="res_demo_01" required>
+              </label>
+              <label class="field">Pilot Passcode
+                <input id="passcode" type="password" autocomplete="current-password" placeholder="synthetic-resident-pass" required>
+              </label>
+              <div class="row">
+                <button type="submit" class="navy" style="flex:1">Sign In</button>
+                <button id="logout-btn" type="button" disabled>Sign Out</button>
+              </div>
+            </form>
+          </section>
+
+          <!-- Quick Document Capture -->
+          <section id="capture-panel" class="card" aria-labelledby="capture-heading">
+            <div class="section-head">
+              <div>
+                <h2 id="capture-heading">Quick Document Capture</h2>
+                <p>Prepare local image derivative, preserve original SHA-256, check quality warnings, and detect exact duplicates.</p>
+              </div>
+            </div>
+            <form id="capture-form" class="stack">
+              <div class="dropzone">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <label class="field" style="width:100%;align-items:center">
+                  <span>Select or capture clinical page photo</span>
+                  <input id="page-file" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" required>
+                </label>
+                <span class="muted" style="font-size:11px">PNG, JPG, WEBP · Processed strictly on 127.0.0.1</span>
+              </div>
+              <img id="page-preview" class="preview-img" alt="Selected page preview" hidden>
+              <label class="field">Synthetic Candidate Field (optional)
+                <input id="cand-field" type="text" placeholder="e.g. lab.hemoglobin">
+              </label>
+              <label class="field">Verbatim Transcription (optional)
+                <input id="cand-text" type="text" placeholder="e.g. Hb 9.4 g/dL">
+              </label>
+              <div class="form-grid">
+                <label class="field">Page Region (nullable)
+                  <input id="cand-region" type="text" placeholder="e.g. row 2">
+                </label>
+                <label class="field">Date As Written
+                  <input id="cand-date" type="text" placeholder="e.g. 12/01">
+                </label>
+              </div>
+              <button type="submit" id="capture-submit" class="primary" disabled>Prepare &amp; Queue UNVERIFIED Page</button>
+            </form>
+            <div id="capture-msg" class="muted" role="status"></div>
+          </section>
+
+          <!-- Hash-Chained Audit Trail -->
+          <section class="card" aria-labelledby="audit-heading">
+            <div class="section-head">
+              <div>
+                <h2 id="audit-heading">Audit Trail</h2>
+                <p>Hash-chained IDs &amp; hashes only (zero PHI).</p>
+              </div>
+              <span id="audit-chain-badge" class="badge badge-warn">Not Loaded</span>
+            </div>
+            <ul id="audit-list" class="audit-list">
+              <li class="muted">Sign in as treating clinician or auditor to inspect hash-chained audit events.</li>
+            </ul>
+          </section>
+        </aside>
+      </div>
+    </main>
   </div>
-</main>
+</div>
 
 <script>
 (function () {
@@ -169,22 +516,58 @@ button:disabled{opacity:.55;cursor:not-allowed}
   const state = {
     token: null,
     user: null,
+    encounters: [],
     encounterId: null,
+    filter: "all",
     serverOnline: false
   };
 
   const $ = (id) => document.getElementById(id);
+  const htmlEl = document.documentElement;
+
+  function applyTheme(isDark) {
+    htmlEl.classList.toggle("dark", isDark);
+    $("theme-label").textContent = isDark ? "Light Mode" : "Dark Mode";
+  }
+
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    applyTheme(true);
+  }
+  $("theme-toggle-btn").addEventListener("click", () => applyTheme(!htmlEl.classList.contains("dark")));
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey && (e.key === "t" || e.key === "T")) {
+      e.preventDefault();
+      applyTheme(!htmlEl.classList.contains("dark"));
+    }
+  });
+
+  function setDrawer(open) {
+    $("app-sidebar").classList.toggle("open", open);
+    $("mobile-backdrop").hidden = !open;
+  }
+  $("open-sidebar-btn").addEventListener("click", () => setDrawer(true));
+  $("close-sidebar-btn").addEventListener("click", () => setDrawer(false));
+  $("mobile-backdrop").addEventListener("click", () => setDrawer(false));
+  $("focus-capture-btn").addEventListener("click", () => {
+    $("capture-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("page-file").focus();
+  });
 
   function setAlert(el, cls, text) {
     el.className = "alert " + cls;
     el.textContent = text;
   }
 
+  function makeBadge(text, cls) {
+    const span = document.createElement("span");
+    span.className = "badge " + cls;
+    span.textContent = text;
+    return span;
+  }
+
   async function api(method, path, body) {
     const headers = { "Accept": "application/json" };
-    if (state.token) {
-      headers["Authorization"] = "Bearer " + state.token;
-    }
+    if (state.token) headers["Authorization"] = "Bearer " + state.token;
     const init = { method, headers, credentials: "omit", cache: "no-store" };
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
@@ -192,19 +575,16 @@ button:disabled{opacity:.55;cursor:not-allowed}
     }
     const resp = await fetch(path, init);
     const data = await resp.json();
-    if (!resp.ok) {
-      throw new Error(data.error || ("HTTP " + resp.status));
-    }
+    if (!resp.ok) throw new Error(data.error || ("HTTP " + resp.status));
     return data;
   }
 
   function updateControls() {
     const authed = Boolean(state.token);
     $("logout-btn").disabled = !authed;
-    $("encounter-select").disabled = !authed;
     $("refresh-btn").disabled = !authed || !state.encounterId;
     $("capture-submit").disabled = !authed || !state.encounterId;
-    $("export-btn").disabled = true; // Permanently disabled in BUILD stage
+    $("export-btn").disabled = true; // Permanently blocked in BUILD stage
   }
 
   async function checkHealth() {
@@ -220,28 +600,144 @@ button:disabled{opacity:.55;cursor:not-allowed}
       setAlert(
         box,
         "alert-ok",
-        "Connected to local loopback server (" + h.version + ") · Stage: " + h.stage + " · Offline-only: " + String(h.offline_local_only) + " · Export allowed: FALSE"
+        "Connected to loopback server (" + h.version + ") · Stage: " + h.stage + " · Offline-only: " + String(h.offline_local_only) + " · Clinical export: FALSE"
       );
     } catch (err) {
       state.serverOnline = false;
-      setAlert(box, "alert-danger", "Local server unavailable: " + err.message);
+      setAlert(box, "alert-crit", "Local loopback server unreachable: " + err.message);
+    }
+  }
+
+  function renderEncounterTable() {
+    const tbody = $("encounter-rows");
+    tbody.replaceChildren();
+    const query = ($("dashboard-search").value || "").trim().toLowerCase();
+
+    const filtered = state.encounters.filter((enc) => {
+      if (state.filter === "quarantined" && enc.quarantined_count === 0) return false;
+      if (state.filter === "pending" && enc.verified_fact_count > 0 && enc.quarantined_count === 0) return false;
+      if (query && !(enc.encounter_id.toLowerCase().includes(query) || enc.institution.toLowerCase().includes(query))) return false;
+      return true;
+    });
+
+    $("kpi-encounters").textContent = String(state.encounters.length);
+    $("nav-enc-count").textContent = String(state.encounters.length);
+
+    if (!filtered.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.className = "muted";
+      td.textContent = state.token ? "No matching assigned encounters." : "Sign in to view assigned encounters.";
+      tr.append(td);
+      tbody.append(tr);
+      return;
+    }
+
+    for (const enc of filtered) {
+      const tr = document.createElement("tr");
+      if (enc.encounter_id === state.encounterId) tr.className = "selected";
+
+      const tdId = document.createElement("td");
+      const strong = document.createElement("div");
+      strong.className = "mono";
+      strong.style.fontWeight = "600";
+      strong.textContent = enc.encounter_id;
+      tdId.append(strong);
+
+      const tdInst = document.createElement("td");
+      tdInst.textContent = enc.institution;
+
+      const tdCounts = document.createElement("td");
+      tdCounts.className = "tabular";
+      tdCounts.textContent = enc.page_count + " page(s) · " + enc.verified_fact_count + " verified";
+
+      const tdState = document.createElement("td");
+      if (enc.quarantined_count > 0) {
+        tdState.append(makeBadge(enc.quarantined_count + " Quarantined", "badge-crit"));
+      } else if (enc.verified_fact_count > 0) {
+        tdState.append(makeBadge("Draft In Progress", "badge-ok"));
+      } else {
+        tdState.append(makeBadge("Review Required", "badge-warn"));
+      }
+
+      const tdAct = document.createElement("td");
+      tdAct.style.textAlign = "right";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = enc.encounter_id === state.encounterId ? "Selected" : "Verify Evidence";
+      btn.addEventListener("click", async () => {
+        state.encounterId = enc.encounter_id;
+        renderEncounterTable();
+        updateControls();
+        await refreshEncounter();
+      });
+      tdAct.append(btn);
+
+      tr.append(tdId, tdInst, tdCounts, tdState, tdAct);
+      tbody.append(tr);
     }
   }
 
   async function loadEncounters() {
     const data = await api("GET", "/api/v1/encounters");
-    const sel = $("encounter-select");
-    sel.replaceChildren();
-    for (const enc of data.encounters) {
-      const opt = document.createElement("option");
-      opt.value = enc.encounter_id;
-      opt.textContent = enc.encounter_id + " (" + enc.institution + " · " + enc.page_count + "p / " + enc.verified_fact_count + " facts)";
-      sel.append(opt);
+    state.encounters = data.encounters || [];
+    if (!state.encounterId || !state.encounters.some((e) => e.encounter_id === state.encounterId)) {
+      state.encounterId = state.encounters.length ? state.encounters[0].encounter_id : null;
     }
-    state.encounterId = data.encounters.length ? data.encounters[0].encounter_id : null;
+    renderEncounterTable();
     updateControls();
-    if (state.encounterId) {
-      await refreshEncounter();
+    if (state.encounterId) await refreshEncounter();
+    await loadAudit();
+  }
+
+  async function loadAudit() {
+    const list = $("audit-list");
+    const badge = $("audit-chain-badge");
+    list.replaceChildren();
+    if (!state.token) {
+      badge.className = "badge badge-warn";
+      badge.textContent = "Not Loaded";
+      const li = document.createElement("li");
+      li.className = "muted";
+      li.textContent = "Sign in to view audit state.";
+      list.append(li);
+      return;
+    }
+    try {
+      const audit = await api("GET", "/api/v1/audit");
+      badge.className = "badge " + (audit.chain_valid ? "badge-ok" : "badge-crit");
+      badge.textContent = audit.chain_valid ? "Chain Verified" : "Chain Broken";
+      const recent = (audit.entries || []).slice(-6).reverse();
+      if (!recent.length) {
+        const li = document.createElement("li");
+        li.className = "muted";
+        li.textContent = "No audit events recorded yet.";
+        list.append(li);
+        return;
+      }
+      for (const e of recent) {
+        const li = document.createElement("li");
+        const left = document.createElement("div");
+        const title = document.createElement("div");
+        title.textContent = e.actor + " · " + e.action;
+        const meta = document.createElement("div");
+        meta.className = "mono muted";
+        meta.textContent = e.encounter + " · #" + e.seq + " · " + e.hash.slice(0, 10);
+        left.append(title, meta);
+        const ts = document.createElement("span");
+        ts.className = "mono muted";
+        ts.textContent = (e.timestamp || "").slice(11, 19);
+        li.append(left, ts);
+        list.append(li);
+      }
+    } catch {
+      badge.className = "badge badge-warn";
+      badge.textContent = "Role Restricted";
+      const li = document.createElement("li");
+      li.className = "muted";
+      li.textContent = "Audit log requires treating_clinician or auditor role (RBAC enforced).";
+      list.append(li);
     }
   }
 
@@ -253,33 +749,40 @@ button:disabled{opacity:.55;cursor:not-allowed}
     ]);
     renderPages(pagesData);
     renderDraft(draftData);
+    await loadAudit();
   }
 
   function renderPages(data) {
     const container = $("pages-list");
     container.replaceChildren();
+    $("kpi-pages").textContent = String((data.pages || []).length);
 
-    if (!data.pages.length) {
+    let unverifiedCount = 0;
+    for (const page of data.pages || []) {
+      const promotedSet = new Set(page.promoted_indices || []);
+      const cands = (page.extraction && page.extraction.candidates) || [];
+      cands.forEach((_, i) => { if (!promotedSet.has(i)) unverifiedCount += 1; });
+    }
+    $("kpi-unverified").textContent = String(unverifiedCount);
+    $("nav-unverified-badge").textContent = String(unverifiedCount);
+
+    if (!data.pages || !data.pages.length) {
       const p = document.createElement("p");
       p.className = "muted";
-      p.textContent = "No pages captured for " + data.encounter_id + " yet.";
+      p.textContent = "No pages captured for " + data.encounter_id + " yet. Use Quick Document Capture to queue a page.";
       container.append(p);
       return;
     }
 
     for (const page of data.pages) {
       const card = document.createElement("div");
-      card.className = "card";
+      card.className = "card-subtle";
 
       const head = document.createElement("div");
-      head.className = "row";
-      head.style.justifyContent = "space-between";
+      head.className = "section-head";
       const title = document.createElement("strong");
-      title.textContent = "Page " + page.page_number + " · " + page.width + "x" + page.height;
-      const statusBadge = document.createElement("span");
-      statusBadge.className = "badge badge-unverified";
-      statusBadge.textContent = page.status;
-      head.append(title, statusBadge);
+      title.textContent = "Page " + page.page_number + " · " + page.width + "x" + page.height + " px";
+      head.append(title, makeBadge(page.status, "badge-warn"));
 
       const hashLine = document.createElement("div");
       hashLine.className = "mono muted";
@@ -289,77 +792,68 @@ button:disabled{opacity:.55;cursor:not-allowed}
       if (page.warnings && page.warnings.length) {
         const warn = document.createElement("div");
         warn.className = "alert alert-warn";
-        warn.textContent = "Image quality warnings: " + page.warnings.join(", ");
+        warn.textContent = "Quality warnings: " + page.warnings.join(", ");
         card.append(warn);
       }
 
       const promotedSet = new Set(page.promoted_indices || []);
       const candidates = (page.extraction && page.extraction.candidates) || [];
-
       if (!candidates.length) {
         const empty = document.createElement("div");
         empty.className = "muted";
-        empty.textContent = "No extracted candidates on this page.";
+        empty.textContent = "No extracted candidates queued on this page.";
         card.append(empty);
       }
 
       candidates.forEach((cand, idx) => {
         const cBox = document.createElement("div");
         cBox.className = "card";
-        cBox.style.background = "#fff";
 
         const cHead = document.createElement("div");
-        cHead.className = "row";
-        cHead.style.justifyContent = "space-between";
+        cHead.className = "section-head";
         const cTitle = document.createElement("strong");
         cTitle.textContent = cand.field + " — \"" + cand.transcription + "\"";
-        const cBadge = document.createElement("span");
         const isPromoted = promotedSet.has(idx);
-        cBadge.className = "badge " + (isPromoted ? "badge-verified" : "badge-unverified");
-        cBadge.textContent = isPromoted ? "PROMOTED" : cand.status;
-        cHead.append(cTitle, cBadge);
+        cHead.append(cTitle, makeBadge(isPromoted ? "VERIFIED & PROMOTED" : cand.status, isPromoted ? "badge-ok" : "badge-warn"));
 
         const cMeta = document.createElement("div");
         cMeta.className = "muted";
-        cMeta.textContent = "Region: " + (cand.region === null ? "[unknown — reviewer must enter]" : cand.region) +
+        cMeta.textContent = "Region: " + (cand.region === null ? "[unknown — reviewer must locate]" : cand.region) +
           " · Date as written: " + (cand.date_as_written === null ? "[none]" : cand.date_as_written);
         cBox.append(cHead, cMeta);
 
         if (!isPromoted) {
           const form = document.createElement("form");
-          form.className = "split";
+          form.className = "form-grid";
+
+          const mkField = (labelText, inputEl) => {
+            const lbl = document.createElement("label");
+            lbl.className = "field";
+            lbl.textContent = labelText;
+            lbl.append(inputEl);
+            return lbl;
+          };
 
           const encIn = document.createElement("input");
           encIn.value = data.encounter_id;
           encIn.required = true;
-          const encLbl = document.createElement("label");
-          encLbl.textContent = "Confirm Encounter ID";
-          encLbl.append(encIn);
 
           const valIn = document.createElement("input");
           valIn.value = cand.transcription;
           valIn.required = true;
-          const valLbl = document.createElement("label");
-          valLbl.textContent = "Verified Clinical Value";
-          valLbl.append(valIn);
 
           const regIn = document.createElement("input");
           regIn.value = cand.region || "";
-          regIn.placeholder = "Required source region";
+          regIn.placeholder = "Required page region";
           regIn.required = true;
-          const regLbl = document.createElement("label");
-          regLbl.textContent = "Verified Page Region";
-          regLbl.append(regIn);
 
           const dateIn = document.createElement("input");
           dateIn.type = "date";
           dateIn.required = true;
-          const dateLbl = document.createElement("label");
-          dateLbl.textContent = "Reviewer-Confirmed ISO Date";
-          dateLbl.append(dateIn);
 
           const actions = document.createElement("div");
           actions.className = "row";
+          actions.style.gridColumn = "1 / -1";
           const verifyBtn = document.createElement("button");
           verifyBtn.type = "submit";
           verifyBtn.className = "primary";
@@ -371,7 +865,13 @@ button:disabled{opacity:.55;cursor:not-allowed}
           quarBtn.textContent = "Quarantine Wrong Patient";
 
           actions.append(verifyBtn, quarBtn);
-          form.append(encLbl, valLbl, regLbl, dateLbl, actions);
+          form.append(
+            mkField("Confirm Encounter ID", encIn),
+            mkField("Verified Clinical Value", valIn),
+            mkField("Verified Source Region", regIn),
+            mkField("Reviewer-Confirmed ISO Date", dateIn),
+            actions
+          );
 
           form.addEventListener("submit", async (ev) => {
             ev.preventDefault();
@@ -387,9 +887,9 @@ button:disabled{opacity:.55;cursor:not-allowed}
                 clinical_date: dateIn.value,
                 region: regIn.value.trim()
               });
-              await refreshEncounter();
+              await loadEncounters();
             } catch (err) {
-              setAlert($("capture-msg"), "alert-danger", "Verification rejected: " + err.message);
+              setAlert($("capture-msg"), "alert-crit", "Verification rejected: " + err.message);
             }
           });
 
@@ -406,15 +906,14 @@ button:disabled{opacity:.55;cursor:not-allowed}
                 clinical_date: "2026-01-01",
                 region: regIn.value.trim() || "quarantine"
               });
-              await refreshEncounter();
+              await loadEncounters();
             } catch (err) {
-              setAlert($("capture-msg"), "alert-danger", "Quarantine failed: " + err.message);
+              setAlert($("capture-msg"), "alert-crit", "Quarantine failed: " + err.message);
             }
           });
 
           cBox.append(form);
         }
-
         card.append(cBox);
       });
 
@@ -423,8 +922,8 @@ button:disabled{opacity:.55;cursor:not-allowed}
 
     if (data.quarantined && data.quarantined.length) {
       const qBox = document.createElement("div");
-      qBox.className = "alert alert-danger";
-      qBox.textContent = "Quarantined identity mismatches (" + data.quarantined.length + "): excluded from encounter draft.";
+      qBox.className = "alert alert-crit";
+      qBox.textContent = "Quarantined identity mismatches (" + data.quarantined.length + "): isolated and excluded from encounter draft.";
       container.append(qBox);
     }
   }
@@ -436,25 +935,31 @@ button:disabled{opacity:.55;cursor:not-allowed}
     flagsEl.replaceChildren();
     factsEl.replaceChildren();
 
-    metaEl.textContent = "Status: " + draft.status + " · evidence_hash: " + draft.evidence_hash +
-      " · Ready for clinician review: " + String(draft.ready_for_clinician_review) +
-      " · final_export_allowed: FALSE";
+    const factCount = (draft.facts || []).length;
+    const flagCount = (draft.blocking_flags || []).length;
+    $("kpi-verified").textContent = String(factCount);
+    const fBadge = $("kpi-flags-badge");
+    fBadge.className = "badge " + (flagCount > 0 ? "badge-crit" : "badge-ok");
+    fBadge.textContent = flagCount + " Blocking Flag" + (flagCount === 1 ? "" : "s");
 
-    if (draft.blocking_flags && draft.blocking_flags.length) {
+    metaEl.textContent = "Status: " + draft.status + " · evidence_hash: " + draft.evidence_hash +
+      " · Ready for review: " + String(draft.ready_for_clinician_review) + " · final_export_allowed: FALSE";
+
+    if (flagCount > 0) {
       for (const fl of draft.blocking_flags) {
         const div = document.createElement("div");
-        div.className = "alert alert-danger";
-        div.textContent = "BLOCKING FLAG: " + fl.code + " -> " + fl.target;
+        div.className = "alert alert-crit";
+        div.textContent = "CRITICAL DISCREPANCY (" + fl.code + "): " + fl.target;
         flagsEl.append(div);
       }
-    } else if (draft.facts && draft.facts.length) {
+    } else if (factCount > 0) {
       const ok = document.createElement("div");
       ok.className = "alert alert-ok";
-      ok.textContent = "Zero blocking ledger flags. Ready for treating clinician review (export remains disabled in BUILD stage).";
+      ok.textContent = "Zero blocking ledger flags. Ready for treating clinician review (clinical export stays blocked in BUILD stage).";
       flagsEl.append(ok);
     }
 
-    if (!draft.facts || !draft.facts.length) {
+    if (!factCount) {
       const p = document.createElement("p");
       p.className = "muted";
       p.textContent = "[Not documented in verified evidence]";
@@ -464,21 +969,17 @@ button:disabled{opacity:.55;cursor:not-allowed}
 
     for (const f of draft.facts) {
       const card = document.createElement("div");
-      card.className = "card";
-      const line = document.createElement("div");
-      line.className = "row";
-      line.style.justifyContent = "space-between";
+      card.className = "card-subtle";
+      const head = document.createElement("div");
+      head.className = "section-head";
       const main = document.createElement("strong");
       main.textContent = f.field + ": " + JSON.stringify(f.value);
-      const badge = document.createElement("span");
-      badge.className = "badge badge-verified";
-      badge.textContent = "Verified by " + f.verified_by;
-      line.append(main, badge);
+      head.append(main, makeBadge("Verified by " + f.verified_by, "badge-ok"));
 
       const prov = document.createElement("div");
-      prov.className = "muted mono";
+      prov.className = "mono muted";
       prov.textContent = "id=" + f.id + " · date=" + f.clinical_date + " · page=" + f.page + " · region=" + f.region + " · source=" + f.source;
-      card.append(line, prov);
+      card.append(head, prov);
       factsEl.append(card);
     }
   }
@@ -493,51 +994,65 @@ button:disabled{opacity:.55;cursor:not-allowed}
       state.token = res.token;
       state.user = res;
       $("passcode").value = "";
+      $("user-avatar").textContent = res.user_id.slice(0, 2).toUpperCase();
+      $("user-name").textContent = res.user_id;
+      $("user-role").textContent = res.roles.join(", ") + " · " + res.institution;
+      $("unit-name").textContent = res.institution;
+      $("unit-sub").textContent = "Single-session active · BUILD Stage";
       setAlert(
         $("session-badge"),
         "alert-ok",
-        "Signed in as " + res.user_id + " (" + res.roles.join(", ") + " @ " + res.institution + ")" +
+        "Signed in as " + res.user_id + " (" + res.roles.join(", ") + ")" +
           (res.revoked_previous_session ? " · Previous session revoked." : "")
       );
       await loadEncounters();
     } catch (err) {
-      setAlert($("session-badge"), "alert-danger", "Sign-in refused: " + err.message);
+      setAlert($("session-badge"), "alert-crit", "Sign-in refused: " + err.message);
     }
   });
 
   $("logout-btn").addEventListener("click", async () => {
-    try {
-      await api("DELETE", "/api/v1/auth/session");
-    } catch {
-      // Ignore already expired sessions on logout.
-    }
+    try { await api("DELETE", "/api/v1/auth/session"); } catch {}
     state.token = null;
     state.user = null;
+    state.encounters = [];
     state.encounterId = null;
-    $("encounter-select").replaceChildren();
+    $("user-avatar").textContent = "--";
+    $("user-name").textContent = "Signed Out";
+    $("user-role").textContent = "Single-session auth required";
+    $("unit-name").textContent = "Local Pilot Workspace";
+    $("unit-sub").textContent = "Offline Loopback · BUILD Stage";
     $("pages-list").replaceChildren();
     $("draft-facts").replaceChildren();
     $("draft-flags").replaceChildren();
     $("draft-meta").textContent = "";
-    setAlert($("session-badge"), "alert-warn", "Signed out. Session revoked.");
+    $("kpi-pages").textContent = "0";
+    $("kpi-unverified").textContent = "0";
+    $("kpi-verified").textContent = "0";
+    $("nav-unverified-badge").textContent = "0";
+    setAlert($("session-badge"), "alert-warn", "Signed out. Active session revoked.");
+    renderEncounterTable();
+    await loadAudit();
     updateControls();
   });
 
-  $("encounter-select").addEventListener("change", async (e) => {
-    state.encounterId = e.target.value;
-    updateControls();
-    await refreshEncounter();
+  document.querySelectorAll(".queue-filter-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.filter = btn.getAttribute("data-filter") || "all";
+      document.querySelectorAll(".queue-filter-btn").forEach((b) => {
+        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      renderEncounterTable();
+    });
   });
 
-  $("refresh-btn").addEventListener("click", refreshEncounter);
+  $("dashboard-search").addEventListener("input", renderEncounterTable);
+  $("refresh-btn").addEventListener("click", loadEncounters);
 
   $("page-file").addEventListener("change", (e) => {
     const file = e.target.files[0];
     const img = $("page-preview");
-    if (!file) {
-      img.hidden = true;
-      return;
-    }
+    if (!file) { img.hidden = true; return; }
     img.src = URL.createObjectURL(file);
     img.hidden = false;
   });
@@ -568,9 +1083,9 @@ button:disabled{opacity:.55;cursor:not-allowed}
       setAlert($("capture-msg"), "alert-ok", "Page processed: " + res.status + " (" + res.source_sha256.slice(0, 12) + ")");
       $("capture-form").reset();
       $("page-preview").hidden = true;
-      await refreshEncounter();
+      await loadEncounters();
     } catch (err) {
-      setAlert($("capture-msg"), "alert-danger", "Page capture failed: " + err.message);
+      setAlert($("capture-msg"), "alert-crit", "Page capture failed: " + err.message);
     }
   });
 

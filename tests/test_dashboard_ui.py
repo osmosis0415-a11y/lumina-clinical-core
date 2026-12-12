@@ -27,6 +27,16 @@ class DashboardAndWorkbenchUITests(unittest.TestCase):
             self.assertIn("@media", html, f"{path.name} missing responsive media queries")
             self.assertIn("BUILD STAGE ONLY", html, f"{path.name} missing BUILD-stage release block banner")
 
+    def test_stitch_design_system_tokens_dark_mode_and_no_mock_patient_names(self):
+        self.assertTrue((REPO_ROOT / "docs" / "DESIGN-SYSTEM.md").is_file())
+        forbidden_mock_names = ("Raghavendra", "Deshmukh", "Narayanan", "Kulkarni", "Krishnan", "Irfan")
+        for path in UI_FILES:
+            html = path.read_text(encoding="utf-8")
+            for token in ("#0F172A", "#0D9488", "#0B1120", "theme-toggle-btn", "prefers-reduced-motion", "app-sidebar"):
+                self.assertIn(token, html, f"Expected Stitch design token/feature {token!r} missing in {path.name}")
+            for name in forbidden_mock_names:
+                self.assertNotIn(name, html, f"Realistic mock patient name {name!r} must not appear in {path.name}")
+
     def test_ui_files_have_no_external_urls_or_unsafe_dom_sinks(self):
         unsafe_patterns = (
             r"\.innerHTML\s*=",
