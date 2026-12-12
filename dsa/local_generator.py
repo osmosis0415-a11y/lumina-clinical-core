@@ -6,6 +6,7 @@ Not benchmarked. Default model name is a placeholder candidate, not a choice.
 """
 import json
 import urllib.request
+from dsa.vision_adapter import _INJECTION
 from urllib.parse import urlparse
 
 DEFAULT_URL = "http://127.0.0.1:11434/api/chat"
@@ -43,6 +44,9 @@ def make_ollama_generator(model="qwen3:8b", url=DEFAULT_URL, timeout=120, transp
     send = transport or _http_transport
 
     def generator(section, items):
+        if any(_INJECTION.search(i["text"]) for i in items):
+            # Instruction-like text in evidence: do not send it to a model; the engine falls back to deterministic text.
+            raise ValueError("Instruction-like text in evidence; local model skipped")
         payload = {"section": section,
                    "items": [{"text": i["text"], "evidence_ids": i["evidence_ids"], "kind": i["kind"]} for i in items]}
         body = {"model": model, "stream": False, "format": "json", "options": {"temperature": 0},

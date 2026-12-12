@@ -8,10 +8,10 @@ from dsa.chronology import build_timeline
 from dsa.narrative import draft, render_text
 from dsa.claim_verifier import verify
 
-ENGINE_VERSION = "claude-clinical-engine/0.2.0-synthetic"
+ENGINE_VERSION = "claude-clinical-engine/0.3.0-synthetic"
 
 
-def run(encounter, facts, institution=None, generator=None, entailment=None):
+def run(encounter, facts, institution=None, generator=None, entailment=None, department="general_medicine"):
     if not isinstance(encounter, str) or not encounter.strip():
         raise ValueError("Encounter required")
     facts = tuple(facts)
@@ -19,13 +19,13 @@ def run(encounter, facts, institution=None, generator=None, entailment=None):
     timeline = build_timeline(reconciled)
     generator_error = None
     try:
-        document = draft(reconciled, timeline, generator)
+        document = draft(reconciled, timeline, generator, department)
     except (ValueError, KeyError, TypeError, OSError) as exc:
         if generator is None:
             raise
         # A failing local model never blocks drafting; fall back to deterministic text.
         generator_error = type(exc).__name__
-        document = draft(reconciled, timeline, None)
+        document = draft(reconciled, timeline, None, department)
     check = verify(document, facts, reconciled, entailment=entailment)
     return {"engine_version": ENGINE_VERSION, "reconciliation": reconciled, "timeline": timeline,
             "document": document, "verification": check, "generator_error": generator_error, "preview": render_text(document),

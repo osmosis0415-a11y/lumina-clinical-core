@@ -60,8 +60,8 @@ class ApprovalTests(unittest.TestCase):
 
     def test_approval_binds_exact_version_and_keeps_export_blocked(self):
         out = run(ENC, base_case())
-        a = approve(out["document"], out["verification"], self.doc_user, self.rec, self.reg, self.audit,
-                    attest_reviewed_sources=True)
+        a = approve(out["document"], base_case(), self.doc_user, self.rec, self.reg, self.audit,
+                    attest_reviewed_sources=True, acknowledged=out["verification"]["major_issue_keys"])
         self.assertEqual(a["document_hash"], out["document"]["document_hash"])
         self.assertFalse(a["final_export_allowed"])
         self.assertTrue(self.audit.verify())
@@ -70,16 +70,21 @@ class ApprovalTests(unittest.TestCase):
         res = self.reg.start("res-1", "inst-a", {"resident"})
         out = run(ENC, base_case())
         with self.assertRaises(PermissionError):
-            approve(out["document"], out["verification"], res, self.rec, self.reg, self.audit, True)
+            approve(out["document"], base_case(), res, self.rec, self.reg, self.audit, True)
 
     def test_refuses_edited_conflicted_or_unattested(self):
         out = run(ENC, base_case())
+        ack = out["verification"]["major_issue_keys"]
         with self.assertRaises(ValueError):
-            approve(out["document"], out["verification"], self.doc_user, self.rec, self.reg, self.audit)
+            approve(out["document"], base_case(), self.doc_user, self.rec, self.reg, self.audit, acknowledged=ack)
         edited = copy.deepcopy(out["document"]); edited["claims"][0]["text"] = "Changed."
         with self.assertRaises(ValueError):
-            approve(edited, out["verification"], self.doc_user, self.rec, self.reg, self.audit, True)
-        conflicted = run(ENC, base_case() + [f("l2", "lab.hemoglobin_g_dl", 7.1)])
+            approve(edited, base_case(), self.doc_user, self.rec, self.reg, self.audit, True, ack)
+        cfacts = base_case() + [f("l2", "lab.hemoglobin_g_dl", 7.1)]
+        conflicted = run(ENC, cfacts)
         with self.assertRaises(ValueError):
-            approve(conflicted["document"], conflicted["verification"], self.doc_user, self.rec, self.reg, self.audit, True)
+            approve(conflicted["document"], cfacts, self.doc_user, self.rec, self.reg, self.audit, True,
+                    conflicted["verification"]["major_issue_keys"])
+        with self.assertRaises(ValueError):  # major issues must be acknowledged
+            approve(out["document"], base_case(), self.doc_user, self.rec, self.reg, self.audit, True)
         self.assertIn("approval_refused", [e["action"] for e in self.audit.entries()])

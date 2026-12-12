@@ -1,0 +1,165 @@
+# Claude clinical backend — handoff (Phase C2)
+
+Owner: Claude · Branch: `feature/claude-clinical-engine` · Draft PR: #1 · Stage: **BUILD — clinical release blocked**
+Engine version: `claude-clinical-engine/0.3.0-synthetic`
+
+> Synthetic data only. Every score below is a fixture engineering result, **not** clinical accuracy.
+> LCQI, real-case critical errors, documentation time saved and review time: **NOT MEASURED**.
+
+## 1. Current implementation status
+
+| Module | Purpose | Status |
+|---|---|---|
+| `dsa/evidence_ledger.py` | Typed verified `Fact`; scope, duplicate, conflict, negation flags | Done, reviewed |
+| `dsa/fact_intake.py` | extraction-v1 validation; reviewer-gated promotion | Done |
+| `dsa/vision_adapter.py` | Versioned intake for any vision engine; quarantine | **New C2** |
+| `dsa/dates.py` | Date-as-written interpretation (suggestion only) | **New C2** |
+| `dsa/medication.py` | Status model, components, safety flags, discharge list | **New C2** |
+| `dsa/investigations.py` | Names × dates grid, no interpretation | **New C2** |
+| `dsa/reconciliation.py` | Observations + medications + investigations | Reworked C2 |
+| `dsa/chronology.py` | Events, ICU episodes, referrals, date conflicts | Reworked C2 |
+| `dsa/narrative.py` | GM/OBG section profiles, missing-essential flags | Reworked C2 |
+| `dsa/claim_verifier.py` | Field-level verifier, severity tiers, recomputes truth | Reworked C2 |
+| `dsa/access_control.py` | One session per user; roles bound server-side | Fixed C2 |
+| `dsa/audit_log.py` | Hash chain, optional server key (HMAC) | Fixed C2 |
+| `dsa/approval.py` | Recomputes verification; acknowledgement of majors | Fixed C2 |
+| `dsa/records.py` | Encounter store: correction + version history, only path to approval | **New C2** |
+| `dsa/local_generator.py` | Loopback-only local model, injection guard | Updated C2 |
+| `dsa/clinical_engine.py` | Pipeline entry point | Updated C2 |
+| `dsa/perf_bench.py` | Synthetic performance benchmark | **New C2** |
+
+## 2. Defects found in review and corrected (C2)
+
+| # | Defect | Severity | Fix |
+|---|---|---|---|
+| 1 | `approval.approve` trusted a caller-supplied verification dict — verification bypass by direct call | Critical (security) | Approval recomputes verification from facts; signature now takes facts |
+| 2 | `authorize` used roles from the caller's `Principal` — a resident could hand-build a clinician principal with their own session id | Critical (security) | Roles/institution bound to the session server-side; mismatch → `SESSION_MISMATCH` |
+| 3 | Verifier trusted the drafter's reconciliation (conflicts could be hidden) | Critical | Verifier recomputes reconciliation and timeline from facts |
+| 4 | Discharge entry documented as *not* given rendered as a positive discharge medicine | Critical (clinical) | Rendered "No X at discharge (documented)" |
+| 5 | Legacy action "started" re-worded as "ordered" — wording not in source | Major | Narrative uses status as written; verifier caught it |
+| 6 | Non-ISO admission/discharge values compared as strings — wrong chronology | Major | ISO validation; non-ISO flagged and not used |
+| 7 | Same-value merge kept only first wording (data loss) | Minor | `originals` list keeps every wording + verbatim |
+| 8 | Malformed documents crashed the verifier | Major | `MALFORMED_DOCUMENT` critical result |
+| 9 | Drug named inside the cited evidence ("diabetes on metformin") flagged as uncited | Major (false block) | Allowed when present in cited text |
+| 10 | Label digits ("Icu in 1") flagged as unsupported numbers | Major (false block) | Numbers from rendered labels allowed |
+| 11 | "(not confirmed)" on suspected diagnoses read as introduced negation | Major (false block) | Hedge allowed only when cited fact is uncertain |
+| 12 | Long stays: one investigation sentence > 2000 chars failed own verifier | Major | Rows split into 10-date chunks |
+| 13 | Verifier compiled a regex per date form per fact (1.3 s at 30 days) | Performance | Cached patterns: 0.23 s |
+| 14 | Free-text correction reasons would enter the audit log (PHI risk) | Major (privacy) | Reasons stay in clinical history only |
+
+Defects 9–13 were found by the synthetic cases and performance runs, not by review alone.
+
+## 3. Installation
+
+```sh
+git clone https://github.com/osmosis0415-a11y/lumina-clinical-core && cd lumina-clinical-core
+git checkout feature/claude-clinical-engine
+python3 -m pip install 'Pillow>=13'        # only the image-preparation tests need Pillow
+python3 -m unittest discover -s tests -p 'test_*.py'
+python3 -m dsa.perf_bench 7 30 90          # optional
+```
+Python 3.11+. No other dependencies, no network, no paid API. Optional local model: Ollama on `127.0.0.1` only.
+
+## 4. Test commands and actual results (run 2026-12-13, this workspace: 2 CPU, Python 3.13.18)
+
+| Command | Result |
+|---|---|
+| `python3 -m unittest discover -s tests -p 'test_*.py'` | **105/105 OK** (Pillow 13.0.0) |
+| same on Python 3.11 (no Pillow installed) | 101 backend tests OK; `test_image_preparation` import error (Pillow missing only) |
+| Local dry-run merge with `feature/antigravity-integration` | **129/129 OK**, no file conflicts |
+| `python3 -m unittest discover -s tests -p 'test_synthetic_cases.py'` | 5/5 OK; fixture engineering score **57/57** |
+
+## 5. Synthetic validation (fictional cases, `tests/synthetic_cases.py`)
+
+| Case | Scope | Facts | Claims | Critical | Major (need ack) | Conflicts surfaced | Checks |
+|---|---|---|---|---|---|---|---|
+| A | 7-day General Medicine | 41 | 34 | 0 | 4 | 1 (potassium) | 19/19 |
+| B | 14-day OBG | 42 | 40 | 0 | 9 | 0 (+ LSCS date conflict) | 19/19 |
+| C | 30-day multispecialty, ICU ×2 | 70 | 61 | 0 | 15 | 1 (potassium) | 19/19 |
+
+Covered: duplicate records, missing documentation (Case B advice/follow-up flagged, never generated), unreadable transcription and ambiguous date (adapter notes), negated and suspected diagnoses, conflicting labs, discontinuation, order vs administration, high-alert drugs, wrong-patient sheet (quarantined), unsupported generated claims (caught in all three cases), unauthorized approval (resident, other institution, unassigned clinician all refused; conflict blocks approval until a reviewer retracts the misread value).
+
+The expectations were written by hand from the case narratives; they are engineering fixtures, not adjudicated references.
+
+## 6. Performance (synthetic, `python3 -m dsa.perf_bench`, same machine)
+
+| Stay | Facts | Reconcile | Chronology | Narrative | Verify | Peak memory |
+|---|---|---|---|---|---|---|
+| 7 d | 122 | 26 ms | 1 ms | 5 ms | 69 ms | 0.7 MB |
+| 30 d | 490 | 69 ms | 4 ms | 19 ms | 226 ms | 2.6 MB |
+| 90 d | 1450 | 210 ms | 12 ms | 55 ms | 736 ms | 7.4 MB |
+| 180 d | 2890 | 406 ms | 26 ms | 107 ms | 1432 ms | 14.2 MB |
+
+Intake promotion: ~0.03 ms per candidate. Work is per encounter and stateless apart from the store, so it scales by encounter across processes; nothing here needs new infrastructure for a 5–15 resident pilot.
+
+## 7. API and data contracts
+
+### 7.1 Verified fact (`dsa.evidence_ledger.Fact`)
+`Fact(id, encounter, field, value, source, page, region, clinical_date, verified_by="", assertion="present", institution="", verbatim="")`
+- `clinical_date`: ISO `YYYY-MM-DD` **or `None`** (unknown — never inferred).
+- `assertion`: `present` | `absent` (documented negative) | `uncertain` (suspected/query).
+- `verbatim`: original transcription for audit.
+
+### 7.2 Field conventions (proposal, issue #4)
+| Namespace | Value |
+|---|---|
+| `patient.*`, `encounter.admission_date/discharge_date` | text; dates as ISO text |
+| `complaint.*`, `hpi.*`, `past_history.*`, `obstetric.*`, `exam.*`, `diagnosis.*` | text as written |
+| `lab.*`, `coag.*`, `urine.*`, `micro.*`, `serology.*`, `histopath.*`, `radiology.*` | scalar/text or `{"value","unit","reference_range","specimen","collected","reported","flag_as_written","method"}` |
+| `procedure.*`, `operative.*`, `delivery.*`, `neonate.*` | text |
+| `progress.*`, `course.*`, `condition.*` | text |
+| `transfer.*` | `{"from","to"}` (ICU detected from text "ICU" in from/to) |
+| `referral.*` | text |
+| `medication.<drug>` | `{"name","status","strength","dose","unit","route","frequency","duration","prn","stat"}`; `status` ∈ prescribed, ordered, administered, withheld, discontinued, discharge |
+| `discharge_condition.*`, `advice.*`, `followup.*` | text as written by clinicians only |
+
+### 7.3 Vision intake (`dsa.vision_adapter.ingest`)
+`ingest(payload, expected_encounter=..., known_identity={"patient.uhid": ...})` → `{adapter_version, document_status: ACCEPTED|QUARANTINED, document_reasons, accepted[], quarantined[]}`. Input must be **extraction-v1** exactly. Quarantine reasons: `MALFORMED_RESPONSE`, `MISSING_ENCOUNTER_ID`, `WRONG_ENCOUNTER`, `WRONG_PATIENT`, `INVALID_EVIDENCE_REGION`, `PROMPT_INJECTION_SUSPECTED`, `MODEL_INFERENCE_NOT_TRANSCRIPTION`, `CONFLICTING_CANDIDATES_ON_PAGE`, `EMPTY_TRANSCRIPTION`. Accepted candidates remain `UNVERIFIED`.
+
+### 7.4 Server-side record (`dsa.records.EncounterStore`) — the integration surface
+```python
+store = EncounterStore(EncounterRecord(enc, institution, assigned_users), registry, audit)
+store.add_fact(principal, fact)                 # verified_by := session user
+store.correct_fact(principal, old_id, new_fact, reason)
+store.retract_fact(principal, fact_id, reason)
+v = store.draft(principal, department="general_medicine" | "obg", generator=None)
+store.approve(clinician, v["version"], acknowledged=v["verification"]["major_issue_keys"], attest_reviewed_sources=True)
+store.history(p); store.versions(p); store.approvals(p)
+```
+Verification output: `critical_count`, `major_count`, `minor_count`, `major_issue_keys`, `unresolved_conflicts`, `issues[{type, ref, severity, key}]`, `ready_for_clinician_review`, `release_blocked: true`, `final_export_allowed: false`.
+
+Approval requires: treating-clinician role, assigned, same institution, latest version, unchanged evidence, zero critical issues, zero unresolved conflicts, every major issue acknowledged, source-review attestation. Export stays disabled in BUILD.
+
+## 8. Integration requirements and instructions for Antigravity
+
+1. **Call only `EncounterStore`** from the local server for facts, drafts and approvals. Do not call `draft`/`verify`/`approve` piecemeal from HTTP handlers; the store is what makes verification non-bypassable.
+2. **One auth/audit implementation.** `integration/auth_session.py` and `dsa/access_control.py` overlap; pick one (proposal: keep Antigravity's session + Firebase claim validation, and pass its verified user/roles into `SessionRegistry.start`, or adapt the store to Antigravity's registry). Same for the two audit chains. Needs founder/GPT decision.
+3. **Unknown dates:** `contract_bridge.promote_candidate` requires an ISO `clinical_date`; the backend accepts `None` for unknown. Please allow `None` so reviewers are not pushed to guess.
+4. **Keep the transcription:** pass `verbatim=candidate["transcription"]` into `Fact` (currently dropped).
+5. **Use `dsa.vision_adapter.ingest`** (or keep your validator but surface the same quarantine reasons) before promotion; pass `known_identity` from the encounter record so wrong-patient sheets quarantine.
+6. **Show** `major_issue_keys` as a checklist the clinician ticks; send ticked keys as `acknowledged`.
+7. **Departments:** send `department="general_medicine"` or `"obg"`; render sections from `document["claims"]`; profiles are provisional, not hospital templates.
+8. **Signature change:** `dsa.approval.approve(document, facts, principal, record, registry, audit, attest, acknowledged)` — it no longer accepts a verification dict.
+
+## 9. Proposed contract changes (for GPT; not applied)
+- extraction-v1: optional `page_number` and machine-readable `bbox` for regions (current `region` is free text, so `INVALID_EVIDENCE_REGION` is heuristic).
+- A `fact-v1` schema matching §7.1–7.2.
+- Benchmark (#2): add precision/unsupported-claim rate; fixture scores reported separately from LCQI.
+
+## 10. Remaining clinical risks
+- Verifier is lexical: catches unsupported words, numbers, dates, negation/uncertainty flips, uncited drugs, section misuse; it cannot judge meaning built from evidence words (e.g. reordered causality). No local entailment model is connected.
+- Deterministic prose is accurate but not yet resident-quality; a local model is needed for fluent prose and has not been benchmarked.
+- High-alert and abbreviation lists are partial (ISMP-derived); no dose-range checking (by design).
+- Panel mapping covers common analytes only; unknown analytes go to "other".
+- Field conventions are not yet agreed (#4); vision output does not yet produce these fields.
+- Only two section profiles; no authorized department templates.
+
+## 11. Remaining security risks
+- Sessions, store and audit are in memory; persistence, encrypted storage, backups and key management are not implemented (founder decision).
+- Identity-token verification happens outside this module (Antigravity's Firebase validation does not yet verify JWKS signatures).
+- In-process Python callers can still mutate objects; enforcement is real only behind a server boundary that exposes the store alone.
+- Prompt-injection detection is pattern-based.
+- CI installs Pillow 12.3.0 (`<13` pin), which has 42 known advisories fixed in 13.0.0 (reported on PR #7).
+
+## 12. Release blockers
+Frozen Medicine/OBG evaluation in the authorized vault; clinician-adjudicated references; LCQI ≥95 and zero critical errors on unseen cases; a meaning-level verifier; persistent encrypted storage and audited access; independent security and clinical review; hospital authorization; founder approval. None are met yet.

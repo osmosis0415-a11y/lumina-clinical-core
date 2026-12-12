@@ -5,7 +5,7 @@ from dsa.evidence_ledger import Fact, assess, draft_packet
 from dsa.fact_intake import validate_extraction, promote
 from dsa.reconciliation import reconcile
 from dsa.chronology import build_timeline
-from dsa.narrative import draft, document_hash, NOT_DOCUMENTED
+from dsa.narrative import draft, document_hash, NOT_DOCUMENTED, MISSING_ESSENTIAL, PLACEHOLDERS
 from dsa.claim_verifier import verify
 from dsa.clinical_engine import run
 
@@ -111,7 +111,7 @@ class ReconciliationTests(unittest.TestCase):
     def test_medication_discharged_after_stop(self):
         r = reconcile(ENC, [f("a", "medication.drug_beta", {"action": "stopped"}, day="2026-01-02"),
                             f("b", "medication.drug_beta", {"action": "discharge"}, day=None)])
-        self.assertIn(("MED_DISCHARGED_AFTER_STOP", "drug_beta"), r["flags"])
+        self.assertIn(("MED_DISCHARGE_AFTER_DISCONTINUATION", "drug beta"), r["flags"])
 
 
 class ChronologyTests(unittest.TestCase):
@@ -137,14 +137,14 @@ class NarrativeAndVerifierTests(unittest.TestCase):
         self.assertTrue(v["ready_for_clinician_review"])
         self.assertFalse(out["final_export_allowed"])
         self.assertTrue(v["clinician_approval_required"])
-        self.assertIn("absent", out["preview"])
+        self.assertIn("No pedal edema", out["preview"])
         self.assertIn("drug alpha", out["preview"])
         for c in out["document"]["claims"]:
-            self.assertTrue(c["evidence_ids"] or c["text"] == NOT_DOCUMENTED)
+            self.assertTrue(c["evidence_ids"] or c["text"] in PLACEHOLDERS)
 
     def test_no_follow_up_invented(self):
         claims = run(ENC, base_case())["document"]["claims"]
-        self.assertEqual([c["text"] for c in claims if c["section"] == "follow_up"], [NOT_DOCUMENTED])
+        self.assertEqual([c["text"] for c in claims if c["section"] == "follow_up"], [MISSING_ESSENTIAL])
 
     def test_conflict_rendered_with_all_sources(self):
         facts = base_case() + [f("l2", "lab.hemoglobin_g_dl", 7.1, day="2026-01-02")]
@@ -177,11 +177,11 @@ class NarrativeAndVerifierTests(unittest.TestCase):
 
     def test_introduced_negation_caught(self):
         self.assertIn("NEGATION_INTRODUCED", self._verify_generated(
-            {"diagnosis": [{"text": "Fictional condition A not confirmed.", "evidence_ids": ["d1"]}]}))
+            {"diagnoses": [{"text": "Fictional condition A not confirmed.", "evidence_ids": ["d1"]}]}))
 
     def test_uncited_claim_and_unknown_evidence_caught(self):
         issues = self._verify_generated({"investigations": [{"text": "Improved.", "evidence_ids": []}],
-                                         "diagnosis": [{"text": "Condition A.", "evidence_ids": ["zz"]}]})
+                                         "diagnoses": [{"text": "Condition A.", "evidence_ids": ["zz"]}]})
         self.assertTrue({"NO_EVIDENCE", "UNKNOWN_EVIDENCE"} <= issues)
 
     def test_generator_cannot_emit_conflict_or_placeholder(self):
@@ -194,7 +194,7 @@ class NarrativeAndVerifierTests(unittest.TestCase):
         facts = base_case(); r = reconcile(ENC, facts)
         doc = draft(r, None)
         doc["claims"] += [{"section": "hospital_course", "text": "Patient had sepsis.", "evidence_ids": [], "kind": "missing"},
-                          {"section": "diagnosis", "text": "Condition B 42.", "evidence_ids": ["d1"], "kind": "conflict"}]
+                          {"section": "diagnoses", "text": "Condition B 42.", "evidence_ids": ["d1"], "kind": "conflict"}]
         doc["document_hash"] = document_hash(doc)
         types = {i["type"] for i in verify(doc, facts, r)["issues"]}
         self.assertTrue({"INVALID_PLACEHOLDER", "CONFLICT_CLAIM_INVALID", "UNSUPPORTED_NUMBER"} <= types)
@@ -217,7 +217,7 @@ class NarrativeAndVerifierTests(unittest.TestCase):
 
     def test_uncited_medication_mention_caught(self):
         self.assertIn("UNCITED_MEDICATION", self._verify_generated(
-            {"diagnosis": [{"text": "Fictional condition A, on drug alpha.", "evidence_ids": ["d1"]}]}))
+            {"diagnoses": [{"text": "Fictional condition A, on drug alpha.", "evidence_ids": ["d1"]}]}))
 
     def test_uncertainty_dropped(self):
         facts = base_case() + [f("d2", "diagnosis.secondary", "Condition C", assertion="uncertain", day="2026-01-01")]

@@ -43,25 +43,38 @@ class SessionRegistry:
         if not roles or not roles <= set(ROLE_PERMISSIONS):
             raise ValueError("Unknown role")
         session_id = secrets.token_urlsafe(32)
-        self._active[user_id] = session_id
+        # Roles and institution are bound to the session server-side; the Principal
+        # object a caller holds is only a handle and cannot grant itself more.
+        self._active[user_id] = (session_id, institution, roles)
         return Principal(user_id, institution, roles, session_id)
 
     def end(self, principal):
-        if self._active.get(principal.user_id) == principal.session_id:
+        if self.is_active(principal):
             del self._active[principal.user_id]
 
     def is_active(self, principal):
-        current = self._active.get(principal.user_id)
-        return current is not None and secrets.compare_digest(current, principal.session_id)
+        current = self._active.get(getattr(principal, "user_id", None))
+        return (current is not None and isinstance(principal.session_id, str)
+                and secrets.compare_digest(current[0], principal.session_id))
+
+    def bound(self, principal):
+        """Server-side (institution, roles) for an active session, else None."""
+        if not self.is_active(principal):
+            return None
+        _, institution, roles = self._active[principal.user_id]
+        return institution, roles
 
 
 def authorize(principal, action, record, registry):
     """Return (allowed, reason). Every condition must pass."""
     if not isinstance(principal, Principal) or not registry.is_active(principal):
         return False, "SESSION_INACTIVE"
-    if not any(action in ROLE_PERMISSIONS.get(r, ()) for r in principal.roles):
+    institution, roles = registry.bound(principal)
+    if principal.institution != institution or frozenset(principal.roles) != roles:
+        return False, "SESSION_MISMATCH"
+    if not any(action in ROLE_PERMISSIONS.get(r, ()) for r in roles):
         return False, "ROLE_NOT_PERMITTED"
-    if record is None or record.institution != principal.institution:
+    if record is None or record.institution != institution:
         return False, "WRONG_INSTITUTION"
     if principal.user_id not in record.assigned_users:
         return False, "NOT_ASSIGNED"

@@ -1,6 +1,6 @@
 # Proposal: verified-fact field conventions (v0, for agreement)
 
-Status: PROPOSED by Claude. Needs agreement from GPT (contracts) and Gemini Neon (vision) before it becomes a contract. Nothing here changes `contracts/extraction-v1.schema.json`.
+Status: PROPOSED by Claude. C2 update: full table, medication status model and investigation value shape are in `docs/CLAUDE-HANDOFF.md` §7.2. Needs agreement from GPT (contracts) and Gemini Neon (vision) before it becomes a contract. Nothing here changes `contracts/extraction-v1.schema.json`.
 
 ## Field names
 `<namespace>.<name>` in lower snake case. The backend uses the namespace to place facts in sections.
@@ -16,7 +16,7 @@ Status: PROPOSED by Claude. Needs agreement from GPT (contracts) and Gemini Neon
 | `radiology.` | imaging findings | report date |
 | `procedure.` | procedures and status | procedure date |
 | `course.` / `progress.` | daily progress notes | note date |
-| `medication.<drug>` | value `{"action": started|continued|dose_changed|stopped|held|discharge, "dose", "route", "frequency"}` | event date; discharge entries may be null |
+| `medication.<drug>` | value `{"name", "status": prescribed|ordered|administered|withheld|discontinued|discharge, "strength", "dose", "unit", "route", "frequency", "duration", "prn", "stat"}` (legacy `action` accepted and flagged) | event date; discharge entries may be null |
 | `followup.` | only clinician-written instructions | as documented |
 
 ## Rules
