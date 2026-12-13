@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from dsa.access_control import EncounterRecord, require
 from dsa.approval import approve as _approve
 from dsa.clinical_engine import run
+from dsa.reconciliation import reconcile
+from dsa.chronology import build_timeline
 from contracts.ai_gateway_v1 import _id as _opaque_id
 from dsa.evidence_ledger import Fact
 from dsa.fact_intake import promote
@@ -47,7 +49,7 @@ class EncounterStore:
         if fact.id in self._facts or fact.id in self._retired:
             raise ValueError("Fact id already used")
         # Reviewer identity and institution are taken from the authenticated session.
-        stored = replace(fact, verified_by=principal.user_id, institution=self.record.institution)
+        stored = replace(copy.deepcopy(fact), verified_by=principal.user_id, institution=self.record.institution)
         self._facts[stored.id] = stored
         self._log(principal, "add", stored.id, None, "")
         return copy.deepcopy(stored)
@@ -101,6 +103,8 @@ class EncounterStore:
             region = region or f"{len(anchors)} anchored box(es)"
         elif page is None:
             raise ValueError("Unanchored candidate: reviewer must state the page")
+        if type(page) is not int or not 1 <= page <= page_count:
+            raise PermissionError("REVIEWER_PAGE_OUTSIDE_SOURCE")
         return self.promote_candidate(principal, evidence["extraction"], index, fact_id=fact_id, field=field,
                                       value=value, clinical_date=clinical_date, assertion=assertion, page=page,
                                       region=region, reviewer_read_source=reviewer_read_source,
@@ -132,6 +136,20 @@ class EncounterStore:
     def history(self, principal):
         require(principal, "view", self.record, self._registry)
         return copy.deepcopy(self._history)
+
+    def timeline(self, principal):
+        """Authorized, read-only projection from active evidence; no inferred dates."""
+        require(principal, "view", self.record, self._registry)
+        facts = tuple(copy.deepcopy(list(self._facts.values())))
+        rec = reconcile(self.record.encounter, facts, self.record.institution)
+        view = build_timeline(rec)
+        refs = {f.id: {"source": f.source, "page": f.page, "region": f.region,
+                       "anchors": f.anchors, "verified_by": f.verified_by} for f in facts}
+        used = {fid for group in view["dated"] for event in group["items"] for fid in event["evidence_ids"]}
+        used.update(fid for event in view["undated"] for fid in event["evidence_ids"])
+        return copy.deepcopy({**view, "evidence_hash": rec["evidence_hash"],
+                              "sources": {fid: refs[fid] for fid in sorted(used)},
+                              "status": "DRAFT_ONLY", "final_export_allowed": False})
 
     # -- documents --------------------------------------------------------
     def preview_claims(self, principal, department="general_medicine"):
