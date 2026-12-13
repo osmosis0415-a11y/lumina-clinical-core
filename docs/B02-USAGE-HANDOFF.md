@@ -1,0 +1,7 @@
+# B02 usage contract handoff
+
+Founder authorized B02 development and retained final merge authority. PR #11 merged; its five general CI categories passed, but dedicated gateway tests were not discovered. This increment imports those tests into tests/integration and adds quota regression tests. Verify actual CI execution before acceptance.
+
+UsageLedger is an in-process reference, not production billing. Instantiate per institution and budget period. Costs are integer microunits supplied by a trusted server, not client/provider estimates accepted blindly. Reserve returns (reservation, created); dispatch only on created=true, never on replay. Settlement returns unused tokens/cost, counts pages once. Cancel only if proven undispatched; uncertain provider usage stays reserved. Overrun raises and retains reservation for reconciliation. Zero defaults disable dispatch. Premium disabled. Scope checks do not replace authentication.
+
+Claude must implement durable transactional accounting across workers and restarts, user plus institution limits, daily/monthly period handling, dispatch state and reconciliation, trusted model/rate configuration, and authorization before any external calls. No production deployment or provider activation. GPT still owns JSON schema compatibility and provider capability contracts. Clinical candidate status remains UNVERIFIED. B01 formal closure record and B02 acceptance remain pending; no independent clinical validation.
