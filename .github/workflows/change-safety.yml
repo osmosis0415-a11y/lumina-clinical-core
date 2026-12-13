@@ -25,7 +25,7 @@ jobs:
           ownership = {
             'feature/gpt-architecture': ('contracts/', 'dsa/benchmark.py', 'dsa/quality_gate.py', 'tests/test_benchmark.py', 'tests/test_quality_gate.py', 'tests/test_extraction_contract.py', 'tests/test_evidence_v2.py', 'docs/'),
             'feature/claude-clinical-engine': ('dsa/', 'tests/', 'docs/'),
-            'feature/neon-multimodal-intelligence': ('dsa/local_vision.py', 'dsa/image_preparation.py', 'dsa/batch_capture.py', 'vision/', 'tests/', 'docs/'),
+            'feature/neon-multimodal-intelligence': ('dsa/local_vision.py', 'dsa/image_preparation.py', 'dsa/batch_capture.py', 'dsa/multimodal/', 'contracts/proposed/multimodal-extraction-v2.schema.json', 'requirements-multimodal.txt', 'vision/', 'tests/', 'docs/'),
             'feature/gemini-evaluation': ('benchmarks/', 'evaluation/', 'tests/', 'docs/'),
             'feature/antigravity-integration': ('integration/', 'clinical-workbench.html', 'benchmark-dashboard.html', 'tests/', 'docs/', 'frontend/'),
             'feature/windows-alpha': ('packaging/windows/', 'installer/windows/', 'scripts/windows/', 'tests/windows/', 'docs/windows/'),
