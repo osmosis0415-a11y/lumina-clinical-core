@@ -5,7 +5,7 @@ from pathlib import Path
 from dataclasses import replace
 
 from dsa.access_control import EncounterRecord, SessionRegistry
-from dsa.ai_gateway import AIGateway, GatewayConfig, Route, Limits, UsageStore
+from dsa.ai_gateway import AIGateway, GatewayConfig, Route, Limits, UsageStore, QuotaExceeded
 from dsa.multimodal_extraction import MultimodalAdapter
 from dsa.source_ingestion import ingest_source
 from dsa.vision_adapter import ingest
@@ -122,7 +122,7 @@ class MultimodalTests(unittest.TestCase):
         s=self.source()
         out=self.run_job(self.gateway(available=False),s)
         self.assertEqual(out["state"],"UNAVAILABLE")
-        with self.assertRaises(PermissionError):
+        with self.assertRaises(QuotaExceeded):
             self.run_job(self.gateway(allowed=False),s)
         self.assertEqual(self.calls,[])
 
