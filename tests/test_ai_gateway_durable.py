@@ -72,9 +72,9 @@ class GatewayFlowTests(Base):
         out = self.extract(self.gateway(), 1)
         self.assertEqual(out["state"], "COMPLETED")
         self.assertEqual(out["result"]["evidence"]["extraction"]["candidates"][0]["status"], "UNVERIFIED")
-        row = self.store.get("key-1")
+        row = self.store.get(INST, "key-1")
         self.assertEqual((row["state"], row["actual_tokens"], row["actual_cost"]), ("SETTLED", 200, 10 + 20))
-        self.assertEqual([e["to_state"] for e in self.store.events("key-1")], ["RESERVED", "DISPATCHED", "SETTLED"])
+        self.assertEqual([e["to_state"] for e in self.store.events(INST, "key-1")], ["RESERVED", "DISPATCHED", "SETTLED"])
 
     def test_replay_never_dispatches_twice(self):
         gw = self.gateway()
@@ -112,7 +112,7 @@ class GatewayFlowTests(Base):
             with self.assertRaises(PermissionError):
                 self.extract(self.gateway(), 1, who=who)
         self.assertEqual(self.calls, [])
-        self.assertIsNone(self.store.get("key-1"))
+        self.assertIsNone(self.store.get(INST, "key-1"))
 
 
 class LimitTests(Base):
@@ -184,14 +184,14 @@ class FailureTests(Base):
             return r
         out = self.extract(self.gateway(provider=bad), 1)
         self.assertEqual((out["state"], out["result"]), ("UNKNOWN", None))
-        self.assertEqual(self.store.get("key-1")["error"], "INVALID_RESULT")
+        self.assertEqual(self.store.get(INST, "key-1")["error"], "INVALID_RESULT")
 
     def test_illegal_transitions(self):
         self.extract(self.gateway(), 1)  # SETTLED (terminal)
         for to in ("RESERVED", "DISPATCHED", "CANCELLED", "UNKNOWN"):
             with self.subTest(to=to), self.assertRaises(ValueError):
-                self.store.transition("key-1", to, "x", allowed_from=("SETTLED",))
-        self.assertEqual(self.store.get("key-1")["state"], "SETTLED")
+                self.store.transition(INST, "key-1", to, "x", allowed_from=("SETTLED",))
+        self.assertEqual(self.store.get(INST, "key-1")["state"], "SETTLED")
 
     def test_no_clinical_text_in_ledger(self):
         self.extract(self.gateway(), 1)
