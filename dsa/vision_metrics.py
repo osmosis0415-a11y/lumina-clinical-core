@@ -57,6 +57,11 @@ def evaluate(reference,predictions,*,threshold=0.5):
     for neg,i,j in sorted(pairs):
         if i not in matched and j not in used:
             matched[i]=(j,-neg); used.add(j)
+    # Bound quadratic edit-distance work for malformed or excessive benchmark inputs.
+    work=sum(len(reference[i]["transcription"])*len(predictions[j]["transcription"])
+             for i,(j,_) in matched.items())
+    if work>20_000_000:
+        raise ValueError("Benchmark edit-distance budget exceeded")
     chars=words=char_errors=word_errors=correct=dates=0
     for i,r in enumerate(reference):
         p=predictions[matched[i][0]] if i in matched else None
