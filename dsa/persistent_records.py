@@ -111,6 +111,9 @@ class PersistentEncounterStore:
     def history(self, principal):
         return self._call(principal, "view", "history")
 
+    def clinical_review(self, principal):
+        return self._call(principal, "view", "clinical_review")
+
     def timeline(self, principal):
         return self._call(principal, "view", "timeline")
 

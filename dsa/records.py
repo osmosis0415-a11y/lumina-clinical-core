@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from dsa.access_control import EncounterRecord, require
 from dsa.approval import approve as _approve
 from dsa.clinical_engine import run
+from dsa.clinical_review import review
 from dsa.reconciliation import reconcile
 from dsa.chronology import build_timeline
 from contracts.ai_gateway_v1 import _id as _opaque_id
@@ -136,6 +137,10 @@ class EncounterStore:
     def history(self, principal):
         require(principal, "view", self.record, self._registry)
         return copy.deepcopy(self._history)
+
+    def clinical_review(self, principal):
+        require(principal, "view", self.record, self._registry)
+        return review(self.record.encounter, self.record.institution, self.facts(principal))
 
     def timeline(self, principal):
         """Authorized, read-only projection from active evidence; no inferred dates."""

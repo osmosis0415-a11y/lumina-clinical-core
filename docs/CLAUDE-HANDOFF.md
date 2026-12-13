@@ -2,6 +2,9 @@
 
 > **Current scope (14 Dec 2026, see `docs/AGENT-HANDOFF.md`):** smartphone-only Android/iOS PWA, online AI compulsory, Basic first, Premium disabled. Statements below about offline-only, local-only or Windows delivery are **superseded**; they are kept only as history of Phase C2. Section 0 is the current status.
 
+## B03 medication and investigation review increment
+GPT added read-only authenticated clinical_review to both encounter stores; derived from active verified evidence after SQLite reload. Explicit discharge entries only, contradictory discharge assertions flagged for review; vertical investigation table plus numeric series separated by original unit, specimen, method and date basis. Conflicts, uncertain/absent results, missing units and unknown dates excluded from numeric series but retained in evidence/grid. No inferred treatments, unit conversions or clinical interpretation. Six regression methods cover persistence, review, parity and isolation. Fresh CI and Claude review pending; no production deployment. Snapshot normalization and audit refusal persistence remain open.
+
 ## B03 persistence increment
 GPT added a single-host SQLite snapshot reference on Claude branch at founder request. PersistentEncounterStore delegates to existing EncounterStore and reloads per operation; transactions serialize writes, scope keys isolate institution/encounter, optional expected_head rejects stale writes, audit chain and versions persist. Six regression methods cover restart, isolation, concurrency, rollback, append-only and stale AI evidence. Design differs from normalized tables in proposal: full append-only snapshots, per-encounter audit chain, no persisted assignments or idempotent promotion, no protection against privileged DB tampering, failed approval audit not yet persisted, no encryption/backups. Synthetic only; Claude cross-review and CI pending. No production integration or clinical release.
 
