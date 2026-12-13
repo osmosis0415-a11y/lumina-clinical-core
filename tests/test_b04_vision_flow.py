@@ -39,7 +39,12 @@ def fixture_pages(case,days):
             top=60+i*45
             if top+40>=1600: raise ValueError("fixture page overflow")
             text=f.value if isinstance(f.value,str) else json.dumps(f.value,sort_keys=True,ensure_ascii=True)
-            draw.text((20,top),f.field+" : "+text,fill="black")
+            if f.assertion!="present": text="["+f.assertion+"] "+text
+            line=f.field+" : "+text
+            if draw.textlength(line)>1160: raise ValueError("fixture text overflow")
+            draw.text((20,top),line,fill="black")
+            if f.clinical_date is not None:
+                draw.text((20,top+16),"Date as written: "+f.clinical_date,fill="black")
             box=[20/1200,top/1600,1180/1200,(top+35)/1600]
             records.append((f,dict(field=f.field,transcription=text,date_as_written=f.clinical_date,bbox=box)))
         pages.append((im,records))
@@ -124,6 +129,22 @@ class VisionFlowTests(unittest.TestCase):
             self.assertEqual(set(store.discharge_readiness(res)["missing_essential"]),case["expected"]["missing_essential"])
             with self.assertRaises(ValueError):
                 store.approve(doc,v["version"],v["verification"]["major_issue_keys"],True)
+            # Resolve only the predesignated transcription errors from the B03 fixture.
+            wrong=[f.id for f in case["facts"] if
+                (key=="A" and f.field=="lab.potassium" and f.value["value"]==5.8)
+                or (key=="C" and f.field=="lab.potassium" and f.value["value"]==6.1)
+                or (key=="C" and f.field=="medication.meropenem" and f.value.get("dose")=="500")
+                or (key=="B" and f.field=="procedure.lscs" and f.clinical_date=="2026-04-03")]
+            for fid in wrong: store.retract_fact(res,fid,"Synthetic source adjudication")
+            v2=store.draft(res,department=case["expected"]["department"])
+            self.assertEqual(store.discharge_readiness(res)["conflicts"],[])
+            if key=="B":
+                with self.assertRaises(ValueError):
+                    store.approve(doc,v2["version"],v2["verification"]["major_issue_keys"],True)
+            else:
+                a=store.approve(doc,v2["version"],v2["verification"]["major_issue_keys"],True)
+                self.assertFalse(a["final_export_allowed"])
+            self.assertEqual(len(PersistentEncounterStore(db,record,reg).approvals(res)),0 if key=="B" else 1)
             print("B04 oracle fixture",key,"days",days,"exact_rows",total,"claims",claims,
                   "source_bytes",bytes_in,"derivative_bytes",derivative_bytes,
                   "sqlite_bytes",db.stat().st_size,"seconds",json.dumps({k:round(v,4) for k,v in timings.items()},sort_keys=True))
