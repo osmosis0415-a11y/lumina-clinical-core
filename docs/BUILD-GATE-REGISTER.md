@@ -1,6 +1,6 @@
 # BUILD gate register
 
-This register defines required evidence, not achieved acceptance. All gates remain pending founder acceptance. No clinical deployment, real patient data, automated merge or external agent execution is authorized.
+This register defines required evidence, not achieved acceptance. B01 accepted in BUILD scope per closure record below; B02 active, B03–B11 pending. Historical entries are superseded by the latest decision. No clinical deployment, real patient data, automated merge or external agent execution is authorized.
 
 | Gate | Owner | Required acceptance evidence |
 |---|---|---|
@@ -25,3 +25,8 @@ B01 remains pending: GPT #11 historical failure and Neon #8 lack current-base CI
 
 ## Staffing decision — 14 December 2026 IST
 Founder directed only GPT and Claude from now on. Legacy Neon/Gemini/Antigravity/Windows branches are deferred and must not merge; do not treat their unfinished CI as active development prerequisites. Prior evidence above is historical; active GPT #11 and Claude #1 still need current-base verification, screening review and B01 acceptance. Independent validation remains mandatory. PR #17 merged as 361b7462da28114b600d951d29e1cb6a1975f49c; all five CI categories passed. No later gate accepted.
+
+## B01 closure — 14 December 2026 IST
+Founder approvals: 02:57:58 manual governance and final merge authority; 03:03:27 GPT/Claude only; 03:08:22 explicitly proceed with B02; 03:12:28 reported difficulty with gate acceptance; 03:12:59 authorized continued work; 03:19:04 requested formal B01 closure. GPT records BUILD-only acceptance on behalf of founder direction, subject to founder merging this record after CI. No clinical or deployment approval.
+Baseline main 25dd1f05cc0f1abd116e675d0f62439a4d185df2; rollback reference 3f682d23644597f75ec6fcf02cd2467047ecdc51 (before B02 increments). PRs #17, #18, #11, #19 merged, all five categories green. PR #19 clinical foundation run 49167873548: 56 tests passed. Claude PR #1 head db848759ac46d42cc454f333b4ffd25a2788adfe based on current main, mergeable, five green runs 49168496862 (scope/merge, scope log explicitly PR 1), 49168496850 (coordination), 49168496840 (foundation), 49168496834 (dependency), 49168496823 (screening). Same-head failure 49168495460 belongs to deferred Windows-target work based on out-of-scope governance/contracts; do not merge PR #10. Legacy branches preserved. Review by GPT, not independent clinical validation.
+Reviewed workflow limits: path allowlists are heuristic, token screen skips binary content and only detects enumerated patterns, no PHI certification; dependency audit covers requirements.txt/requirements-dev.txt or Pillow baseline, not OS/JS/models. Status workflow read-only; active branch loop narrowed to GPT/Claude. Manual checks remain mandatory for each new revision, no technical enforcement claimed. B01 acceptance becomes effective on merge of this record; B02 in progress, not accepted. Clinical data, paid services, B03 acceptance and deployment remain prohibited pending respective gates.
