@@ -93,7 +93,6 @@ class RoutingTests(Base):
             self.extract(self.gw(), pages=11)
         self.assertIsNone(self.store.get(INST, "key-1"))
 
-    @unittest.skipIf(ai_gateway.select_basic is None, "GPT router (PR #20) not merged yet")
     def test_gpt_router_is_consulted(self):
         seen = []
         original = ai_gateway.select_basic

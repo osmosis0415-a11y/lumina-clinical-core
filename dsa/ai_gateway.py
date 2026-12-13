@@ -1,14 +1,14 @@
 """Server-side AI gateway with durable usage accounting (B02 / B02.5, Claude).
 
-Builds on GPT's contracts (contracts/ai_gateway_v1.py, contracts/usage_v1.py and,
-when present, contracts/model_router_v1.py):
+Builds on GPT's contracts (contracts/ai_gateway_v1.py, contracts/usage_v1.py,
+contracts/model_router_v1.py and contracts/draft_result_v1.py):
 - durable, transactional accounting in SQLite (WAL, BEGIN IMMEDIATE): safe across
   worker processes and restarts;
 - limits per user AND per institution, per day AND per month, all checked in one
   transaction before any provider call; every limit defaults to zero (no dispatch);
 - routing before reservation: allowlisted route, approved model, provider available,
   media and size within capability, Basic plan only; GPT's select_basic is applied
-  in addition when installed;
+  in addition;
 - dispatch state is recorded BEFORE the provider is called, so a crash can never
   release usage that may have been spent; uncertain outcomes stay counted (UNKNOWN)
   until an operator reconciles them; only a provable no-send returns the job to
@@ -36,10 +36,8 @@ from contracts.ai_gateway_v1 import AIRequest, Scope, validate_result, _id
 from dsa.access_control import require, authorize
 from dsa.reconciliation import reconcile
 
-try:  # GPT B02.3 router (PR #20). Absent -> the gateway's own checks below still apply.
-    from contracts.model_router_v1 import ModelManifest, select_basic
-except ImportError:  # depends on merge order
-    ModelManifest = select_basic = None
+from contracts.model_router_v1 import ModelManifest, select_basic
+from contracts.draft_result_v1 import validate_draft_result as _shared_draft_validator
 
 STATES = ("RESERVED", "DISPATCHED", "SETTLED", "CANCELLED", "UNKNOWN")
 # Monotonic state machine enforced by the store itself; SETTLED and CANCELLED are terminal.
@@ -118,8 +116,6 @@ class Route:
         return _cost(self.per_page, self.per_1k_tokens, pages, tokens)
 
     def manifest(self):
-        if ModelManifest is None:
-            return None
         return ModelManifest(self.provider, self.model, self.revision, self.media, max(1, self.max_pages),
                              max(1, self.max_tokens), self.approved)
 
@@ -373,71 +369,13 @@ def _digest(request, route_name, cost, kind="extract"):
     return _canon_digest(body)
 
 
-try:  # GPT's shared draft-result-v1 boundary (PR #22). Preferred whenever installed.
-    from contracts.draft_result_v1 import validate_draft_result as _shared_draft_validator
-except ImportError:  # depends on merge order
-    _shared_draft_validator = None
-DRAFT_VALIDATOR = "contracts.draft_result_v1" if _shared_draft_validator else "dsa.ai_gateway.validate_draft_result"
+DRAFT_VALIDATOR = "contracts.draft_result_v1"
 
 
 def check_draft_result(request, result, *, approved_model, sections):
-    """Validate a draft job result with the shared contract when present, else the interim local check."""
-    if _shared_draft_validator is not None:
-        return _shared_draft_validator(request, result, authorized_scope=request.scope,
-                                       approved_model=approved_model, sections=sections)
-    return validate_draft_result(request, result, approved_model=approved_model, sections=sections)
-
-
-def validate_draft_result(request, result, *, approved_model, sections):
-    """INTERIM local check, used only until contracts.draft_result_v1 (PR #22) is on main.
-
-    Kept at least as strict as the shared validator: non-empty text, 1-64 unique opaque
-    evidence ids per claim, 1-500 claims in total.
-
-    Shape: {"version":1,"job_id","model","state":"COMPLETED"|"ABSTAINED"|"FAILED",
-            "claims":{section:[{"text","evidence_ids","kind"}]} or null,"tokens","export_allowed":false}.
-    The claims are still untrusted: dsa.claim_verifier checks every one afterwards.
-    """
-    keys = {"version", "job_id", "model", "state", "claims", "tokens", "export_allowed"}
-    if not isinstance(result, dict) or set(result) != keys:
-        raise ValueError("Invalid draft result envelope")
-    if type(result["version"]) is not int or result["version"] != 1 or result["job_id"] != request.job_id:
-        raise ValueError("Job mismatch")
-    if result["model"] != approved_model or result["export_allowed"] is not False:
-        raise ValueError("Unapproved model or export")
-    if type(result["tokens"]) is not int or not 0 <= result["tokens"] <= request.max_tokens:
-        raise ValueError("Invalid token count")
-    if result["state"] not in ("COMPLETED", "ABSTAINED", "FAILED"):
-        raise ValueError("Invalid terminal state")
-    if result["state"] != "COMPLETED":
-        if result["claims"] is not None:
-            raise ValueError("Non-success cannot supply claims")
-        return result
-    claims = result["claims"]
-    if not isinstance(claims, dict) or not set(claims) <= set(sections):
-        raise ValueError("Claims must be keyed by known sections")
-    if len(claims) > 64:
-        raise ValueError("Invalid sections")
-    total = 0
-    for items in claims.values():
-        if not isinstance(items, list) or len(items) > 200:
-            raise ValueError("Invalid section claims")
-        total += len(items)
-        for c in items:
-            if not isinstance(c, dict) or not {"text", "evidence_ids"} <= set(c) or set(c) - {"text", "evidence_ids", "kind"}:
-                raise ValueError("Invalid claim keys")
-            if c.get("kind", "fact") not in ("fact", "uncertain"):
-                raise ValueError("Invalid claim; drafts may hold only fact/uncertain claims")
-            if not isinstance(c["text"], str) or not c["text"].strip() or len(c["text"]) > 4000:
-                raise ValueError("Invalid text")
-            ids = c["evidence_ids"]
-            if not isinstance(ids, list) or not 1 <= len(ids) <= 64 or len(set(ids)) != len(ids):
-                raise ValueError("Invalid evidence references")
-            for ident in ids:
-                _id(ident)
-    if not 1 <= total <= 500:
-        raise ValueError("Empty or oversized draft")
-    return result
+    """Validate a draft job result with GPT's shared draft-result-v1 contract (the only validator)."""
+    return _shared_draft_validator(request, result, authorized_scope=request.scope,
+                                   approved_model=approved_model, sections=sections)
 
 
 class AIGateway:
@@ -464,13 +402,13 @@ class AIGateway:
             return None, {"state": "UNAVAILABLE", "reason": "PROVIDER_UNAVAILABLE"}
         if media not in r.media or request.pages > r.max_pages or request.max_tokens > r.max_tokens:
             raise QuotaExceeded("CAPABILITY_LIMIT")
-        if select_basic is not None:   # GPT's router as an additional, independent check
-            decision = select_basic(request, authorized_scope=request.scope, plan="basic", media=media,
-                                    manifest=r.manifest(), available=True, synthetic=True)
-            if decision.state == "UNAVAILABLE":
-                return None, {"state": "UNAVAILABLE", "reason": decision.reason}
-            if decision.state != "READY":
-                raise PermissionError(decision.reason)
+        # GPT's router as an additional, independent check
+        decision = select_basic(request, authorized_scope=request.scope, plan="basic", media=media,
+                                manifest=r.manifest(), available=True, synthetic=True)
+        if decision.state == "UNAVAILABLE":
+            return None, {"state": "UNAVAILABLE", "reason": decision.reason}
+        if decision.state != "READY":
+            raise PermissionError(decision.reason)
         return r, None
 
     def _begin(self, principal, record, *, kind, job_id, idempotency_key, source_sha256, pages, max_tokens, route, media):
