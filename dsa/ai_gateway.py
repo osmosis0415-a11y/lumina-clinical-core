@@ -473,14 +473,24 @@ class AIGateway:
 
     # -- jobs -------------------------------------------------------------------
     def extract(self, principal, record, *, job_id, idempotency_key, source_sha256, pages, max_tokens,
-                route="basic-default", media="image"):
+                route="basic-default", media="image", source=None):
         """One job per source document. Authorize, route, reserve, dispatch at most once per attempt, validate."""
+        if source is not None:
+            from dsa.multimodal_extraction import MultimodalAdapter, validate_source
+            require(principal, "ai_request", record, self.registry)
+            validate_source(source, Scope(record.institution, record.encounter), source_sha256, pages, media)
+            if not isinstance(self.provider, MultimodalAdapter):
+                raise ValueError("SOURCE_ADAPTER_REQUIRED")
+        elif self.provider is not None:
+            from dsa.multimodal_extraction import MultimodalAdapter
+            if isinstance(self.provider, MultimodalAdapter):
+                raise ValueError("PREPARED_SOURCE_REQUIRED")
         request, r, early = self._begin(principal, record, kind="extract", job_id=job_id,
                                         idempotency_key=idempotency_key, source_sha256=source_sha256, pages=pages,
                                         max_tokens=max_tokens, route=route, media=media)
         if early:
             return early
-        raw, outcome = self._call(request, self.provider, request, r.model)
+        raw, outcome = self._call(request, self.provider, request, r.model, *(() if source is None else (source,)))
         if outcome:
             return {"job_id": job_id, "state": outcome, "replay": False, "result": None}
         try:
