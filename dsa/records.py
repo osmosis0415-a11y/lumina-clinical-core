@@ -21,6 +21,7 @@ from contracts.ai_gateway_v1 import _id as _opaque_id
 from dsa.evidence_ledger import Fact
 from dsa.fact_intake import promote
 from dsa.vision_adapter import ingest
+from dsa.source_review import review_source as _review_source
 
 
 def _now():
@@ -111,6 +112,41 @@ class EncounterStore:
                                       value=value, clinical_date=clinical_date, assertion=assertion, page=page,
                                       region=region, reviewer_read_source=reviewer_read_source,
                                       known_identity=known_identity, anchors=anchors)
+
+    def review_prepared_source(self, principal, source, evidence):
+        require(principal, "view", self.record, self._registry)
+        return _review_source(self.record, source, evidence, self._facts.values(), self._retired.values())
+
+    def promote_reviewed_source(self, principal, source, evidence, index, *, expected_review_digest,
+                                confirmed_pages, attest_read_source=False, acknowledge_uncertainty=False,
+                                fact_id, field, value, clinical_date, assertion, region=None):
+        """Strict prepared-source path; server owns source and gateway evidence, not client."""
+        require(principal, "verify_fact", self.record, self._registry)
+        report = self.review_prepared_source(principal, source, evidence)
+        if expected_review_digest != report["review_digest"]:
+            raise ValueError("STALE_SOURCE_REVIEW")
+        if report["document_status"] == "QUARANTINED":
+            raise PermissionError("QUARANTINED_SOURCE")
+        if (attest_read_source is not True or not isinstance(confirmed_pages, (list, tuple))
+            or any(type(p) is not int for p in confirmed_pages)
+            or sorted(confirmed_pages) != list(range(1,len(source.pages)+1))):
+            raise ValueError("ALL_PAGE_IDENTITIES_AND_SOURCE_REVIEW_REQUIRED")
+        if type(index) is not int or not 0 <= index < len(report["candidates"]):
+            raise ValueError("Candidate index out of range")
+        entry = report["candidates"][index]
+        if entry["flags"]:
+            raise PermissionError("QUARANTINED_OR_DUPLICATE_CANDIDATE")
+        if "UNREADABLE_SEGMENT" in entry["notes"] and acknowledge_uncertainty is not True:
+            raise ValueError("UNCERTAINTY_REVIEW_REQUIRED")
+        if "[unreadable]" in str(value).casefold() and assertion != "uncertain":
+            raise ValueError("UNREADABLE_VALUE_REQUIRES_UNCERTAIN_ASSERTION")
+        fact = promote(evidence["extraction"], index, fact_id=fact_id,
+                       confirmed_encounter=self.record.encounter, verified_by=principal.user_id,
+                       page=entry["page"], field=field, value=value, clinical_date=clinical_date,
+                       assertion=assertion, institution=self.record.institution,
+                       region=region or "reviewed evidence region", reviewer_read_source=True,
+                       anchors=evidence["anchors"][index])
+        return self.add_fact(principal, fact)
 
     def correct_fact(self, principal, fact_id, new_fact, reason):
         require(principal, "verify_fact", self.record, self._registry)
