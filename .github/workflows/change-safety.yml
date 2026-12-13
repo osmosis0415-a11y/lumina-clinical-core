@@ -23,7 +23,7 @@ jobs:
           head = os.environ['PR_HEAD']
           paths = pathlib.Path(os.environ['RUNNER_TEMP'], 'paths').read_text().splitlines()
           ownership = {
-            'feature/gpt-architecture': ('contracts/', 'dsa/benchmark.py', 'dsa/quality_gate.py', 'tests/test_benchmark.py', 'tests/test_quality_gate.py', 'tests/test_extraction_contract.py', 'tests/test_evidence_v2.py', 'docs/'),
+            'feature/gpt-architecture': ('contracts/', 'dsa/local_vision.py', 'dsa/image_preparation.py', 'dsa/batch_capture.py', 'dsa/multimodal/', 'vision/', 'requirements-multimodal.txt', 'frontend/', 'integration/', 'clinical-workbench.html', 'benchmark-dashboard.html', 'tests/mobile/', 'tests/vision/', 'tests/integration/', 'dsa/benchmark.py', 'dsa/quality_gate.py', 'tests/test_benchmark.py', 'tests/test_quality_gate.py', 'tests/test_extraction_contract.py', 'tests/test_evidence_v2.py', 'docs/'),
             'feature/claude-clinical-engine': ('dsa/', 'tests/', 'docs/'),
             'feature/neon-multimodal-intelligence': ('dsa/local_vision.py', 'dsa/image_preparation.py', 'dsa/batch_capture.py', 'dsa/multimodal/', 'contracts/proposed/multimodal-extraction-v2.schema.json', 'requirements-multimodal.txt', 'vision/', 'tests/', 'docs/'),
             'feature/gemini-evaluation': ('benchmarks/', 'evaluation/', 'tests/', 'docs/'),
@@ -33,12 +33,14 @@ jobs:
           }
           forbidden = re.compile(r'(^|/)(\.env($|\.)|patient_records|clinical_data|private_data|credentials|secrets)(/|$)|\.(pem|key|p12|pfx|sqlite3?|db|dcm|zip|gguf|safetensors)$',re.I)
           errors=[]
+          if head not in ('feature/gpt-architecture', 'feature/claude-clinical-engine', 'feature/github-coordination'):
+              errors.append('Inactive development branch; preserve as reference only')
           allowed=ownership.get(head, ())
           for p in paths:
               if forbidden.search(p): errors.append('Restricted file path: '+p)
               if not any(p == a or (a.endswith('/') and p.startswith(a)) for a in allowed):
                   errors.append('Outside assigned scope: '+p)
-              if head == 'feature/claude-clinical-engine' and p in ('dsa/local_vision.py','dsa/image_preparation.py','dsa/batch_capture.py','dsa/benchmark.py','dsa/quality_gate.py'):
+              if head == 'feature/claude-clinical-engine' and (p.startswith('dsa/multimodal/') or p in ('dsa/local_vision.py','dsa/image_preparation.py','dsa/batch_capture.py','dsa/benchmark.py','dsa/quality_gate.py')):
                   errors.append('Reserved module: '+p)
           for error in errors: print('::error::'+error)
           if errors: raise SystemExit(1)
