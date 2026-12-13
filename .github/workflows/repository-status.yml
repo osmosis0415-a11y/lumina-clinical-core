@@ -21,7 +21,7 @@ jobs:
             echo '# Lumina engineering status'
             echo 'Clinical readiness: NOT ESTABLISHED. No deployment authorization.'
             echo '## Branch comparisons against main'
-            for branch in gpt-architecture claude-clinical-engine; do
+            for branch in gpt-architecture github-coordination; do
               echo "### feature/$branch"
               gh api "repos/$GH_REPO/compare/main...feature/$branch" --jq '"Ahead: "+(.ahead_by|tostring)+", behind: "+(.behind_by|tostring)' || echo 'Comparison unavailable'
             done
