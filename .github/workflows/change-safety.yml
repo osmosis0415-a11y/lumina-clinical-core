@@ -46,12 +46,42 @@ jobs:
           PY
   merge-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - name: Verify merge ref
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          status=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '.mergeable')
-          case "$status" in true) echo "GitHub reports mergeable";; false) echo "::error::Merge conflict"; exit 1;; *) echo "::error::Mergeability not calculated; rerun check"; exit 1;; esac
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6 7 8; do
+            response=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER")
+            read -r state merged mergeable head <<< "$(jq -r '[.state, (.merged|tostring), (.mergeable|tostring), .head.sha] | @tsv' <<< "$response")"
+            if [ "$head" != "$EXPECTED_HEAD" ]; then
+              echo "::error::PR head changed; use checks for the new revision"
+              exit 1
+            fi
+            if [ "$state" = closed ]; then
+              if [ "$merged" = true ]; then
+                echo "PR already merged at expected head; pre-merge applicability ended. Not a new mergeability certification."
+                exit 0
+              fi
+              echo "::error::PR closed without merge"
+              exit 1
+            fi
+            if [ "$state" != open ] || [ "$merged" != false ]; then
+              echo "::error::Unexpected PR state"
+              exit 1
+            fi
+            case "$mergeable" in
+              true) echo "GitHub reports mergeable at expected head"; exit 0 ;;
+              false) echo "::error::Merge conflict"; exit 1 ;;
+              null) echo "Mergeability pending (attempt $attempt/8)" ;;
+              *) echo "::error::Unexpected mergeability response"; exit 1 ;;
+            esac
+            if [ "$attempt" -lt 8 ]; then sleep 5; fi
+          done
+          echo "::error::Mergeability still unknown after bounded retries"
+          exit 1
