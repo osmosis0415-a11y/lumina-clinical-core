@@ -16,7 +16,11 @@ PROMPT = (
     "exam.finding, progress.note. Keep transcription verbatim, not a normalized clinical value. "
     "For partial text include [unreadable]; for entirely unreadable regions use [unreadable]. "
     "Provide normalized top-left bounding boxes in the supplied page image; do not invent geometry. "
-    "If a page has no locatable text, mark it ABSTAINED. Never approve, diagnose or prescribe."
+    "Return page records with page, sha256, state and candidates. Each candidate has field, "
+    "transcription, region, date_as_written, uncertainty and bbox. Uncertainty must be READABLE, "
+    "PARTIAL or UNREADABLE. Use null for an unknown date or region. "
+    "If a page has no locatable text, mark it ABSTAINED with an empty candidate list. "
+    "Never approve, diagnose or prescribe."
 )
 FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_. -]{0,119}")
 MAX_CANDIDATES = 500
@@ -42,7 +46,11 @@ def _anchor(source,p,box):
     return {"page":p.number,"bbox":[min(xs),min(ys),max(xs),max(ys)],"source_sha256":source.sha256}
 
 class MultimodalAdapter:
-    """Transport(request_dict) -> strict raw response. Synthetic injected transport only."""
+    """Transport(request_dict) -> strict raw response. Synthetic injected transport only.
+
+    Transport supplies tokens from trusted metering, never model-generated token estimates.
+    Page digests must bind the response to the corresponding submitted derivative.
+    """
     def __init__(self, transport):
         if not callable(transport):
             raise ValueError("Synthetic transport required")
