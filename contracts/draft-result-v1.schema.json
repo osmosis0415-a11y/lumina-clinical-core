@@ -19,13 +19,19 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 128,
-      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+      "not": {
+        "pattern": "[^A-Za-z0-9_.:-]"
+      }
     },
     "model": {
       "type": "string",
       "minLength": 1,
       "maxLength": 128,
-      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+      "not": {
+        "pattern": "[^A-Za-z0-9_.:-]"
+      }
     },
     "state": {
       "enum": [
@@ -68,7 +74,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128,
-                    "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                    "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                    "not": {
+                      "pattern": "[^A-Za-z0-9_.:-]"
+                    }
                   }
                 },
                 "kind": {
@@ -105,7 +114,13 @@
       "then": {
         "properties": {
           "claims": {
-            "type": "object"
+            "type": "object",
+            "minProperties": 1,
+            "not": {
+              "additionalProperties": {
+                "maxItems": 0
+              }
+            }
           }
         }
       },
