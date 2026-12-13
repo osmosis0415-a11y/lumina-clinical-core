@@ -249,6 +249,15 @@ class PersistentEncounterStore:
     def promote_candidate_evidence(self, principal, *args, expected_head=None, **kwargs):
         return self._call(principal, "verify_fact", "promote_candidate_evidence", *args, write=True, expected_head=expected_head, **kwargs)
 
+    def review_prepared_source(self, principal, source, evidence):
+        return self._call(principal, "view", "review_prepared_source", source, evidence)
+
+    def promote_reviewed_source(self, principal, source, evidence, index, *, expected_head, **kwargs):
+        if type(expected_head) is not int:
+            raise ValueError("Expected revision required")
+        return self._call(principal, "verify_fact", "promote_reviewed_source", source, evidence, index,
+                          write=True, expected_head=expected_head, **kwargs)
+
     def correct_fact(self, principal, fact_id, new_fact, reason, *, expected_head=None):
         return self._call(principal, "verify_fact", "correct_fact", fact_id, new_fact, reason, write=True, expected_head=expected_head)
 
