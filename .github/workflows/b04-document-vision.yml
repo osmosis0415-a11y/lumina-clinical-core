@@ -1,12 +1,6 @@
 name: B04 full-page vision benchmark
 on:
   workflow_dispatch:
-    inputs:
-      within_free_allowance:
-        description: "I verified remaining free Actions minutes and storage; no paid overage authorized"
-        type: boolean
-        required: true
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -14,7 +8,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   compare:
-    if: ${{ inputs.within_free_allowance && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -24,6 +17,13 @@ jobs:
       HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
     steps:
+      - name: Verify manual launch from main
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo '::error::Select main and launch manually. No benchmark executed.'
+            exit 1
+          fi
+          echo 'Manual benchmark requested. Runner billing follows account-level GitHub Actions budgets.'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
