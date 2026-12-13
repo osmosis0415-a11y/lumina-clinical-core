@@ -59,7 +59,7 @@ def bench(days):
     extraction = {"source_sha256": "e" * 64, "encounter_id": "PERF", "candidates": [
         {"field": "x", "transcription": "1", "region": "r", "date_as_written": None, "status": "UNVERIFIED"}] * 50}
     _, ms_promote = _timed(lambda: [promote(extraction, i, fact_id=f"p{i}", confirmed_encounter="PERF", verified_by="dr",
-                                            page=1, field="lab.x", value=1, clinical_date=None) for i in range(50)])
+                                            page=1, field="lab.x", value=1, clinical_date=None, assertion="present") for i in range(50)])
     tracemalloc.start()
     rec, ms_rec = _timed(lambda: reconcile("PERF", facts, "perf-inst"))
     tl, ms_tl = _timed(lambda: build_timeline(rec))

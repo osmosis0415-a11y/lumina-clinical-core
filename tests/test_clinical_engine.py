@@ -68,7 +68,7 @@ class IntakeTests(unittest.TestCase):
             validate_extraction(e)
 
     def test_promote_requires_reviewer_and_matching_encounter(self):
-        kw = dict(fact_id="c1", page=1, field="lab.creatinine", value=3.2, clinical_date=None)
+        kw = dict(fact_id="c1", page=1, field="lab.creatinine", value=3.2, clinical_date=None, assertion="present")
         with self.assertRaises(ValueError):
             promote(self.extraction(), 0, confirmed_encounter=ENC, verified_by=" ", **kw)
         with self.assertRaises(ValueError):
@@ -80,7 +80,7 @@ class IntakeTests(unittest.TestCase):
 
     def test_null_region_needs_reviewer_region(self):
         kw = dict(fact_id="c1", confirmed_encounter=ENC, verified_by="dr", page=1,
-                  field="lab.creatinine", value=3.2, clinical_date=None)
+                  field="lab.creatinine", value=3.2, clinical_date=None, assertion="present")
         with self.assertRaises(ValueError):
             promote(self.extraction(region=None), 0, **kw)
         self.assertEqual(promote(self.extraction(region=None), 0, region="row 4", **kw).region, "row 4")

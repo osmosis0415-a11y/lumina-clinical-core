@@ -1,4 +1,8 @@
-"""Optional loopback-only local model that rewrites evidence claims as prose.
+"""DEV-ONLY optional loopback local model that rewrites evidence claims as prose.
+
+Not the V1 path: the smartphone PWA uses online Basic AI through a server-side,
+quota-checked provider adapter (gates B02/B04-B06). This module is kept for local
+experiments and as an example of the provider-neutral generator interface.
 
 No cloud calls: the URL must be loopback, proxies and redirects are disabled.
 Output is untrusted and always passes through dsa.claim_verifier.

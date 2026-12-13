@@ -7,7 +7,7 @@ confirm the encounter identity and supply the value read from the source page.
 import re
 from dsa.evidence_ledger import Fact, MAX_TEXT
 
-_SHA = re.compile(r"^[a-f0-9]{64}$")
+_SHA = re.compile(r"[a-f0-9]{64}")  # always used with fullmatch (no trailing newline)
 _CANDIDATE_KEYS = {"field", "transcription", "region", "date_as_written", "status"}
 MAX_CANDIDATES = 500
 
@@ -16,9 +16,10 @@ def validate_extraction(payload):
     """Raise ValueError unless payload matches extraction-v1."""
     if not isinstance(payload, dict) or set(payload) != {"source_sha256", "encounter_id", "candidates"}:
         raise ValueError("Extraction must have exactly source_sha256, encounter_id, candidates")
-    if not isinstance(payload["source_sha256"], str) or not _SHA.match(payload["source_sha256"]):
+    if not isinstance(payload["source_sha256"], str) or not _SHA.fullmatch(payload["source_sha256"]):
         raise ValueError("Invalid source_sha256")
-    if not isinstance(payload["encounter_id"], str) or not payload["encounter_id"]:
+    enc = payload["encounter_id"]
+    if not isinstance(enc, str) or not enc.strip() or len(enc) > MAX_TEXT:
         raise ValueError("Invalid encounter_id")
     rows = payload["candidates"]
     if not isinstance(rows, list) or len(rows) > MAX_CANDIDATES:
@@ -26,7 +27,7 @@ def validate_extraction(payload):
     for row in rows:
         if not isinstance(row, dict) or set(row) != _CANDIDATE_KEYS:
             raise ValueError("Candidate keys do not match contract")
-        if not isinstance(row["field"], str) or not row["field"]:
+        if not isinstance(row["field"], str) or not row["field"].strip() or len(row["field"]) > MAX_TEXT:
             raise ValueError("Invalid candidate field")
         if not isinstance(row["transcription"], str) or len(row["transcription"]) > MAX_TEXT:
             raise ValueError("Invalid transcription")
@@ -39,11 +40,14 @@ def validate_extraction(payload):
 
 
 def promote(extraction, index, *, fact_id, confirmed_encounter, verified_by, page, field, value,
-            clinical_date, assertion="present", institution="", region=None):
+            clinical_date, assertion, institution="", region=None, reviewer_read_source=False):
     """Create a verified Fact from one candidate after human review.
 
     clinical_date must be what the reviewer confirmed from the source, or None.
-    It is never derived from date_as_written automatically.
+    It is never derived from date_as_written automatically. assertion must be chosen
+    explicitly by the reviewer (present, absent or uncertain); there is no default.
+    Trust boundary: call this only through dsa.records.EncounterStore.promote_candidate,
+    which binds the reviewer, institution and encounter from the authenticated session.
     """
     validate_extraction(extraction)
     if not isinstance(verified_by, str) or not verified_by.strip():
@@ -55,6 +59,8 @@ def promote(extraction, index, *, fact_id, confirmed_encounter, verified_by, pag
     if type(index) is not int or not 0 <= index < len(rows):
         raise ValueError("Candidate index out of range")
     cand = rows[index]
+    if "[unreadable]" in cand["transcription"] and reviewer_read_source is not True:
+        raise ValueError("Unreadable candidate: reviewer must confirm the value from the original source")
     chosen_region = cand["region"] if cand["region"] else region
     if not isinstance(chosen_region, str) or not chosen_region.strip():
         raise ValueError("Region unknown; reviewer must locate the value on the page")

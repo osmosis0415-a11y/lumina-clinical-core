@@ -1,4 +1,40 @@
-# Claude clinical backend — handoff (Phase C2)
+# Claude clinical backend — handoff
+
+> **Current scope (14 Dec 2026, see `docs/AGENT-HANDOFF.md`):** smartphone-only Android/iOS PWA, online AI compulsory, Basic first, Premium disabled. Statements below about offline-only, local-only or Windows delivery are **superseded**; they are kept only as history of Phase C2. Section 0 is the current status.
+
+## 0. M0 synchronisation with the mobile Basic AI direction (current)
+
+**Gates.** B01 pending founder acceptance; B02–B11 locked. Claude's gates: B02 (review with GPT/Neon), B03 clinical backend, B05 security (with GPT). Nothing on this branch is gate acceptance. No new B03/B05 features were started in M0; only review defects were fixed.
+
+**What still fits the new direction.** The backend is provider-neutral: `dsa` makes no network calls, never holds API keys and treats every AI output as an untrusted candidate. Evidence linking, reconciliation, timeline, verification, clinician approval bound to the document hash and export-disabled state apply unchanged to online Basic AI.
+
+**Compatibility problems and dependencies (not fixed here; need the named gate):**
+
+| # | Problem | Needs | Owner |
+|---|---|---|---|
+| 1 | `narrative.draft(generator=...)` is a synchronous callable. Online Basic AI needs queued jobs with model provenance, abstention, errors, quota reservation/settlement and idempotency. The draft must record provider/model identity instead of `"local"`. | B02 job request/result + usage contracts, then B06 orchestration | GPT (B02), Antigravity (B06), Claude adapts backend |
+| 2 | `dsa/local_generator.py` (loopback Ollama) is not the V1 path. It stays as a dev-only option; the V1 provider adapter must be server-side, keyed server-side, quota-checked. I will not build a competing provider adapter. | B04/B05/B06 | Neon / Claude+GPT / Antigravity |
+| 3 | `Fact` holds one `page` + free-text `region`; GPT's evidence v2 allows several normalized bbox anchors per candidate. Multi-anchor facts cannot be represented yet. | B02 agreement on evidence v2, then backend `anchors` field | GPT + Claude |
+| 4 | `EncounterStore`, sessions and audit are in memory. B03 requires a persistent timeline; B05 requires encryption, key lifecycle, recovery, deletion. Storage provider not chosen. | Founder storage decision, B03/B05 | Founder, Claude/GPT |
+| 5 | Two auth/audit implementations (`dsa/access_control.py` + `dsa/audit_log.py` vs Antigravity `integration/auth_session.py`). | Single implementation decision | Founder/GPT |
+| 6 | `dsa/vision_adapter.py` is the backend's intake boundary check; Neon's B04 adapter produces candidates. To avoid competing implementations it must consume the shared contract validator once PR #11 is accepted (bounds now identical: 11/11 edge cases agree). | B02 acceptance | GPT, Claude |
+| 7 | Quotas, entitlements and spend caps do not exist in `dsa`. Audit log already stores IDs/hashes only, usable for usage metadata without clinical text. | B02 contracts, B05 enforcement | GPT, Claude |
+| 8 | PR #10 (this branch into `feature/windows-alpha`) is out of V1 scope after the Windows deferral. | Founder decision to close or keep as history | Founder |
+
+**M0 changes (defects from GPT's G2 review, PR #11):**
+- `fact_intake`: digest check used `match` with `$` and accepted a trailing newline; now `fullmatch`. Encounter/field bounds aligned with the proposed shared validator.
+- `fact_intake.promote`: `assertion` is now a required keyword (no silent `present`); unreadable candidates need `reviewer_read_source=True`.
+- `vision_adapter`: duplicate-candidate comparison stripped decimals, minus signs and spaces ("1.4" = "14", "-2" = "2"); now compares case and spacing only. Identity comparison stays punctuation-insensitive.
+- `records.EncounterStore.promote_candidate`: the only supported promotion path; reviewer, institution and encounter come from the session/record, and quarantined sources or candidates are refused.
+- Tests: `tests/test_m0_review_fixes.py` (10 tests).
+
+**Known limitation kept:** `EncounterStore.add_fact` still accepts a `Fact` whose `assertion` may be the dataclass default; the PWA must send an explicit assertion. Removing the default would break the shared `Fact` API and needs B02 agreement.
+
+**Next bounded task (after B01 acceptance and when B02 opens):** with GPT, agree the AI job request/result, usage and evidence-v2 contracts, then adapt `narrative.draft` and `Fact` to consume provider results with provenance and multi-anchor evidence, with positive/negative fixtures. No provider integration or paid activation by Claude.
+
+---
+
+# Phase C2 record (historical)
 
 Owner: Claude · Branch: `feature/claude-clinical-engine` · Draft PR: #1 · Stage: **BUILD — clinical release blocked**
 Engine version: `claude-clinical-engine/0.3.0-synthetic`
@@ -58,7 +94,7 @@ python3 -m pip install 'Pillow>=13'        # only the image-preparation tests ne
 python3 -m unittest discover -s tests -p 'test_*.py'
 python3 -m dsa.perf_bench 7 30 90          # optional
 ```
-Python 3.11+. No other dependencies, no network, no paid API. Optional local model: Ollama on `127.0.0.1` only.
+Python 3.11+. No other dependencies. The `dsa` backend itself makes no network calls; online AI belongs to the server-side provider adapter (B04–B06). `local_generator` (loopback Ollama) is dev-only.
 
 ## 4. Test commands and actual results (run 2026-12-13, this workspace: 2 CPU, Python 3.13.18)
 

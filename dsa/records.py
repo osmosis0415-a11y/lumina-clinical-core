@@ -14,6 +14,8 @@ from dsa.access_control import EncounterRecord, require
 from dsa.approval import approve as _approve
 from dsa.clinical_engine import run
 from dsa.evidence_ledger import Fact
+from dsa.fact_intake import promote
+from dsa.vision_adapter import ingest
 
 
 def _now():
@@ -47,6 +49,25 @@ class EncounterStore:
         self._facts[stored.id] = stored
         self._log(principal, "add", stored.id, None, "")
         return copy.deepcopy(stored)
+
+    def promote_candidate(self, principal, extraction, index, *, fact_id, field, value, clinical_date, assertion,
+                          page, region=None, reviewer_read_source=False, known_identity=None):
+        """The only supported path from an UNVERIFIED candidate to a verified fact.
+
+        Reviewer, institution and encounter come from the session and this record, never
+        from the caller. Candidates the intake adapter quarantines cannot be promoted.
+        """
+        require(principal, "verify_fact", self.record, self._registry)
+        report = ingest(extraction, expected_encounter=self.record.encounter, known_identity=known_identity)
+        if report["document_status"] != "ACCEPTED":
+            raise PermissionError("QUARANTINED_SOURCE: " + ", ".join(report["document_reasons"])[:200])
+        if index not in {e["index"] for e in report["accepted"]}:
+            raise PermissionError("QUARANTINED_CANDIDATE")
+        fact = promote(extraction, index, fact_id=fact_id, confirmed_encounter=self.record.encounter,
+                       verified_by=principal.user_id, page=page, field=field, value=value,
+                       clinical_date=clinical_date, assertion=assertion, institution=self.record.institution,
+                       region=region, reviewer_read_source=reviewer_read_source)
+        return self.add_fact(principal, fact)
 
     def correct_fact(self, principal, fact_id, new_fact, reason):
         require(principal, "verify_fact", self.record, self._registry)

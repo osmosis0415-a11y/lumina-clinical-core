@@ -2,7 +2,7 @@
 
 Owner: Claude · Branch: `feature/claude-clinical-engine` · Status: BUILD, draft only, clinical release blocked.
 
-> Phase C2 status, contracts, defects, results and integration steps: see `docs/CLAUDE-HANDOFF.md` (authoritative where this page differs).
+> Current status (smartphone PWA, online Basic AI) and compatibility analysis: `docs/CLAUDE-HANDOFF.md` §0, authoritative where this page differs. Offline/local-only statements below are historical.
 
 ## Pipeline
 ```

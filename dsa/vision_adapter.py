@@ -30,8 +30,14 @@ def _norm_field(field):
 
 
 def _norm_text(text):
+    """Identity comparison only (UHID/IP/name): punctuation-insensitive."""
     text = unicodedata.normalize("NFKC", text or "")
     return re.sub(r"[^a-z0-9]", "", text.casefold())
+
+
+def _norm_value(text):
+    """Clinical value comparison: case and spacing only. Decimals, signs and negation are preserved."""
+    return " ".join(unicodedata.normalize("NFKC", text or "").split()).casefold()
 
 
 def ingest(payload, *, expected_encounter, known_identity=None, page_hint=None):
@@ -78,7 +84,7 @@ def ingest(payload, *, expected_encounter, known_identity=None, page_hint=None):
             reasons[i].append("EMPTY_TRANSCRIPTION")
         seen.setdefault(nf, []).append(i)
     for nf, idx in seen.items():
-        if len({_norm_text(rows[i]["transcription"]) for i in idx}) > 1 and not nf.startswith(("progress", "note")):
+        if len({_norm_value(rows[i]["transcription"]) for i in idx}) > 1 and not nf.startswith(("progress", "note")):
             for i in idx:
                 reasons[i].append("CONFLICTING_CANDIDATES_ON_PAGE")
     for i, c in enumerate(rows):
