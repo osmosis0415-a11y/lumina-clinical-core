@@ -1,0 +1,36 @@
+name: Engineering coordination
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  handoff:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check handoff metadata
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD: ${{ github.head_ref }}
+        run: |
+          python - <<'PY'
+          import os, re
+          body = os.environ.get('PR_BODY','')
+          head = os.environ.get('PR_HEAD','')
+          problems = []
+          if not head.startswith('feature/'):
+              problems.append('Expected a dedicated feature branch')
+          if not re.search(r'(?im)^Issue:\s*#\d+\b', body):
+              problems.append('Link the tracking issue using Issue: #number')
+          for field in ('Agent:', 'Tests actually run', 'Clinical impact'):
+              if field.lower() not in body.lower():
+                  problems.append('Missing handoff section: '+field)
+          for p in problems:
+              print('::error::'+p)
+          if problems:
+              raise SystemExit(1)
+          print('Metadata check passed; this does not verify claims or authorize release.')
+          PY

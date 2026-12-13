@@ -1,0 +1,9 @@
+# B01 review evidence — 14 December 2026 IST
+
+Reviewed main b46327e23c333dfa4071f52b6a658604c854fbb2. PRs #12, #13, #14 merged; #14 five CI categories passed including subsequent Change Safety run 49164883087. Rollback reference before #14: ade6f38aafa256e299f62f1f1954ed83052c26d0. Founder requested continuation; this does not establish explicit approval of compensating controls. B01 remains pending.
+
+## Current-main path allowlist review
+Compared six development branches against main and checked changed filenames against current workflow's declared ownership prefixes. GPT, Claude, Gemini evaluation and Antigravity had no prefix mismatch; this is not a full CI reproduction. All six branches are 25 commits behind main. Neon has 14 outside-scope paths: dsa/multimodal/ (12 files), contracts/proposed/multimodal-extraction-v2.schema.json and requirements-multimodal.txt. Windows has six outside-scope paths: contracts/extraction_v1.py, docs/FACT-CONVENTIONS-V1.md, docs/GPT-G2-REVIEW.md, dsa/benchmark.py, tests/test_benchmark.py, tests/test_extraction_contract.py. Keep these changes blocked until ownership is explicitly reviewed and branches aligned; do not grant broad exceptions. GPT PR #11 historical CI failure not a fresh current-main result.
+
+## Remaining acceptance
+Founder explicitly approves manual merge controls in PWA-AI-REQUIREMENTS.md or verifies technical protection. Review Neon proposed narrow ownership with GPT and Neon; retain GPT canonical contracts ownership. Review Windows branch alignment without destructive ref changes. Obtain current-base PR checks; verify restricted paths, secret heuristic limitations, dependency scope and repository status reporting. Record exact acceptance evidence before B02. No external provider activation or clinical data. B02–B11 remain locked; LCQI and real handwriting accuracy NOT MEASURED.

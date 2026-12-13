@@ -1,9 +1,6 @@
 # Coordination and ownership
-Single source of truth: osmosis0415-a11y/lumina-clinical-core, main is imported development baseline, NOT production.
-GPT: architecture, benchmark, quality gate and contracts; feature/gpt-architecture.
-Claude: reconciliation, timeline, narrative, verification backend; feature/claude-clinical-engine.
-Gemini Neon: dsa/local_vision.py, dsa/image_preparation.py, dsa/batch_capture.py and vision tests; feature/neon-multimodal-intelligence.
-Gemini: independent evaluation scripts and synthetic evaluation tests; feature/gemini-evaluation.
-Antigravity: dashboard, API client, browser and integration tests; feature/antigravity-integration.
-Do not edit another owner's files without explicit issue/PR coordination. Each task records ID, owner, branch, acceptance criteria, dependencies, test evidence and blockers. PRs target main; founder approves integration after review. Existing applications are not changed until integration explicitly approved.
-Strategy: Build -> Validate -> Establish demand -> Monetize -> Scale -> Expand. Design for future 1500-bed hospitals and distributed residents; pilot 5–15 authorized users. No paid Copilot or AI APIs required. Firebase Spark is optional initial identity infrastructure, not clinical storage.
+Single source of truth: osmosis0415-a11y/lumina-clinical-core; main is BUILD baseline, NOT production.
+Founder direction 14 Dec 2026 IST: only GPT and Claude are active development agents.
+GPT: governance (feature/github-coordination), architecture/contracts, benchmark, quality gate, mobile vision, PWA, document rendering and integration (feature/gpt-architecture). Claude: clinical backend, reconciliation, timeline, verification, server-side AI gateway and persistent jobs (feature/claude-clinical-engine). Cross-review; no self-certification of independent clinical accuracy.
+Gemini Neon, Gemini evaluation, Antigravity, Windows and Copilot development assignments discontinued. Preserve all prior branches and PRs as historical references; no new work or merges from those branches. Any reuse must be reviewed, ported within current owner scope and tested in an active PR. No destructive resets.
+Each task records ID, owner, branch, acceptance criteria, dependencies, tests and blockers. Founder alone merges after passing CI and gate evidence; manual controls approved, not technical protection. No automatic deployment, paid activation or real patient data. Basic online AI provider selection remains separate from development-agent choice. Premium disabled. Independent clinical validation remains mandatory; if no independent reviewer available, B10/B11 acceptance blocked.

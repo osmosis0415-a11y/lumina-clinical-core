@@ -1,1 +1,1 @@
-Follow AGENTS.md and docs/COORDINATION.md. Copilot Free is optional. Review for evidence traceability, tenant isolation, regression and clinical release blockers. No autonomous merge or deployment. Synthetic data only.
+Active development is restricted to GPT and Claude. Copilot is not an assigned development agent. Do not make autonomous changes. For read-only context, see AGENTS.md and docs/AGENT-HANDOFF.md. No clinical data, paid activation, merges or deployments.
