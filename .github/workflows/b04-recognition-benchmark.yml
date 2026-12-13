@@ -1,0 +1,93 @@
+name: B04 local recognition benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      within_free_allowance:
+        description: "I verified available free Actions minutes and storage; no paid overage authorized"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: b04-recognition-benchmark
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    if: ${{ inputs.within_free_allowance && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MODEL_REVISION: eaacaf452b06415df8f10bb6fad3a4c11e609406
+      MODEL_SHA256: 25a40cddc7e6120140a3d5b9e3dd3878a92ada7b4f312953ab22edc19c2a5acc
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare report directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/b04-report" "$RUNNER_TEMP/b04-model"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/b04-report/repository-commit.txt"
+          printf '%s\n' "$MODEL_REVISION" > "$RUNNER_TEMP/b04-report/model-revision.txt"
+          uname -a > "$RUNNER_TEMP/b04-report/environment.txt"
+          lscpu >> "$RUNNER_TEMP/b04-report/environment.txt"
+          free -m >> "$RUNNER_TEMP/b04-report/environment.txt"
+      - name: Install baseline recognition dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          python -m pip install 'Pillow==13.0.0'
+          tesseract --version >> "$RUNNER_TEMP/b04-report/environment.txt"
+          tesseract --list-langs >> "$RUNNER_TEMP/b04-report/environment.txt"
+          find /usr/share/tesseract-ocr -name eng.traineddata -type f -exec sha256sum {} \; >> "$RUNNER_TEMP/b04-report/environment.txt"
+      - name: Measure baseline Tesseract
+        run: |
+          python -m dsa.trocr_comparison --worker tesseract > "$RUNNER_TEMP/b04-report/tesseract.json"
+      - name: Install optional isolated CPU inference dependencies
+        run: |
+          python -m pip install 'torch==2.9.1' 'torchvision==0.24.1' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'transformers==4.57.6' 'safetensors==0.7.0'
+          python -m pip check
+          python -m pip freeze > "$RUNNER_TEMP/b04-report/packages.txt"
+      - name: Download only pinned official checkpoint files
+        run: |
+          set -euo pipefail
+          base="https://huggingface.co/microsoft/trocr-base-handwritten/resolve/$MODEL_REVISION"
+          dir="$RUNNER_TEMP/b04-model"
+          for file in config.json generation_config.json merges.txt preprocessor_config.json special_tokens_map.json tokenizer_config.json vocab.json; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 45 --max-filesize 5000000 "$base/$file" -o "$dir/$file"
+          done
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 240 --max-filesize 2000000000 "$base/model.safetensors" -o "$dir/model.safetensors"
+          printf '%s  %s\n' "$MODEL_SHA256" "$dir/model.safetensors" | sha256sum --check
+          (cd "$dir" && sha256sum *) > "$RUNNER_TEMP/b04-report/model-sha256.txt"
+      - name: Measure TrOCR in offline mode
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          timeout 240s python -m dsa.trocr_comparison --worker trocr --model-dir "$RUNNER_TEMP/b04-model" > "$RUNNER_TEMP/b04-report/trocr.json"
+      - name: Assemble report and assess eligibility
+        if: always()
+        run: |
+          python -m scripts.b04_benchmark_report "$RUNNER_TEMP/b04-report"
+      - name: Upload synthetic benchmark reports only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: b04-recognition-report-${{ github.run_id }}
+          path: ${{ runner.temp }}/b04-report/
+          retention-days: 3
+          if-no-files-found: error
+      - name: Remove model files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/b04-model"
