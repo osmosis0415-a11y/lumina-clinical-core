@@ -132,13 +132,20 @@ class EncounterStore:
         return copy.deepcopy(self._history)
 
     # -- documents --------------------------------------------------------
-    def draft(self, principal, department="general_medicine", generator=None):
+    def preview_claims(self, principal, department="general_medicine"):
+        """Deterministic claims for the current evidence, without creating a version (e.g. as AI input)."""
+        require(principal, "draft", self.record, self._registry)
+        result = run(self.record.encounter, tuple(self._facts.values()), self.record.institution, department=department)
+        return copy.deepcopy(result["document"]["claims"])
+
+    def draft(self, principal, department="general_medicine", generator=None, provenance=None):
         require(principal, "draft", self.record, self._registry)
         result = run(self.record.encounter, tuple(self._facts.values()), self.record.institution,
                      generator=generator, department=department)
         version = {"version": len(self._versions) + 1, "created_by": principal.user_id, "created_at": _now(),
                    "document": result["document"], "verification": result["verification"],
-                   "preview": result["preview"]}
+                   "preview": result["preview"], "generator_error": result["generator_error"],
+                   "provenance": copy.deepcopy(provenance) if result["document"]["generator"] == "local" else None}
         self._versions.append(version)
         self._audit.append(principal.user_id, "draft", self.record.encounter, version=version["version"],
                            document_hash=result["document"]["document_hash"], department=department)
@@ -146,8 +153,8 @@ class EncounterStore:
 
     def versions(self, principal):
         require(principal, "view", self.record, self._registry)
-        return [{k: v[k] for k in ("version", "created_by", "created_at")} | {"document_hash": v["document"]["document_hash"]}
-                for v in self._versions]
+        return [{k: v[k] for k in ("version", "created_by", "created_at", "provenance")} |
+                {"document_hash": v["document"]["document_hash"]} for v in self._versions]
 
     def approve(self, principal, version, acknowledged=(), attest_reviewed_sources=False):
         """Approve one stored version. Only the latest version, checked against current facts."""

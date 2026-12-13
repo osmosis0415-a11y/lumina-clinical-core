@@ -2,7 +2,25 @@
 
 > **Current scope (14 Dec 2026, see `docs/AGENT-HANDOFF.md`):** smartphone-only Android/iOS PWA, online AI compulsory, Basic first, Premium disabled. Statements below about offline-only, local-only or Windows delivery are **superseded**; they are kept only as history of Phase C2. Section 0 is the current status.
 
-## 0b. B02 increment: durable AI gateway accounting (14 Dec 2026) — current
+## 0c. B02.5: backend reconciliation of GPT's B02.3–4 open items (14 Dec 2026) — current
+Source of the list: `docs/B02-ROUTER-HANDOFF.md` (PR #20) — "draft jobs, multiple sources, per-user daily/monthly durable reservations, provider/model/revision result provenance, retry states and clinical-text-free metering remain to reconcile before B02 acceptance".
+
+| Item | Backend status (`dsa/ai_gateway.py`) |
+|---|---|
+| Routing before reservation | Allowlisted Basic route, `approved` model flag (default closed), provider availability (default closed), media/pages/tokens within route capability, institution plan must be Basic, `synthetic_only` must be true. GPT's `select_basic` is applied additionally when installed (dry-run with PR #20: consulted with the route's manifest). UNAVAILABLE reserves nothing. |
+| Draft jobs | `AIGateway.draft`: same reservation/dispatch/settlement path (`kind="draft"`, `media="text"`, 1 page). The request's `source_sha256` is the encounter's **evidence hash**, so a draft is bound to one evidence set (changed evidence + same key = idempotency conflict). Output validated by `validate_draft_result` (proposed **draft-result-v1**, below), then every claim goes through `claim_verifier`; the version stored in `EncounterStore` carries provenance. AI text for sections without verified evidence is never used and is reported as `ignored_sections`. |
+| Multiple sources | Not added: one extraction job per source (contract `AIRequest` has one `source_sha256`); drafts span all sources through the evidence hash. A multi-source request needs a contract change (GPT). |
+| Per-user daily/monthly durable reservations | Done in B02 (`db84875`). |
+| Provider/model/revision provenance | Ledger records provider, model, revision, result state and a digest of the validated result; extraction responses and draft versions carry `provenance`. |
+| Retry states | Bounded attempts (`max_attempts`, default 2, max 3). Provable no-send (`NotDispatched`) → back to RESERVED (`RETRY_PENDING`); attempts exhausted → CANCELLED (released). Timeouts/crashes/invalid output → UNKNOWN, **never retried automatically** (would risk double spend). A job left RESERVED by a crash is resumed exactly once by a replay. |
+| Clinical-text-free metering | `UsageStore.metering` / `AIGateway.metering`: fixed field list (ids, route, provider/model/revision, numbers, state, period); no encounter id, source digest or text; restricted to `usage_operator` and `auditor`. |
+| Older ledgers | Forward-only column migration on open. |
+
+**Proposed draft-result-v1 (for GPT to codify in `contracts/`):** `{"version":1,"job_id","model","state":"COMPLETED"|"ABSTAINED"|"FAILED","claims":{section:[{"text","evidence_ids","kind":"fact"|"uncertain"}]} | null,"tokens","export_allowed":false}`; non-COMPLETED must have `claims: null`; sections must be from the department profile. Request: same `ai-request-v1` with `source_sha256` = evidence hash and `pages` = 1 (a dedicated draft request type would be cleaner).
+
+Tests: `tests/test_b025_gateway.py` (18). Not done: real provider adapter and health checks (B04), production database/encryption (B05), queue worker and alerting for stale DISPATCHED/UNKNOWN (B06).
+
+## 0b. B02 increment: durable AI gateway accounting (14 Dec 2026)
 Assigned by `docs/B02-USAGE-HANDOFF.md` (founder authorized B02 development; acceptance still pending). Module `dsa/ai_gateway.py`, building on GPT's `contracts/ai_gateway_v1.py` (`AIRequest`, `Scope`, `validate_result`):
 - **Durable, transactional ledger** (`UsageStore`): SQLite WAL + `BEGIN IMMEDIATE`; safe across worker processes and restarts. Idempotent `reserve` (same key + same request digest = replay, never re-dispatch; different body = conflict; duplicate `job_id` refused).
 - **Limits:** per user and per institution, per day and per month (pages, tokens, spend in integer microunits), all four checked in one transaction before dispatch. Periods use the institution's configured time zone. **Every limit defaults to zero**, so nothing dispatches until configured.

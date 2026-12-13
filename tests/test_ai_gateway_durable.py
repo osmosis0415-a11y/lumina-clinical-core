@@ -10,7 +10,8 @@ from dsa.access_control import SessionRegistry, EncounterRecord
 from dsa.ai_gateway import (AIGateway, GatewayConfig, Limits, NotDispatched, QuotaExceeded, Route, UsageStore)
 
 INST, ENC, SHA = "synthetic-hospital", "fictional-encounter", "a" * 64
-ROUTE = Route("basic-default", "mock", "mock-v1", per_page=10, per_1k_tokens=100, max_pages=10, max_tokens=1000)
+ROUTE = Route("basic-default", "mock", "mock-v1", per_page=10, per_1k_tokens=100, max_pages=10, max_tokens=1000,
+              approved=True)
 
 
 def config(inst_day=Limits(5, 3000, 3000), user_day=Limits(5, 3000, 3000), month=None, tz="UTC"):
@@ -59,7 +60,7 @@ class Base(unittest.TestCase):
         def default(request, model):
             self.calls.append(request.job_id)
             return good_result(request, model, request.max_tokens if full else 200)
-        return AIGateway(self.store, cfg or config(), self.reg, provider or default)
+        return AIGateway(self.store, cfg or config(), self.reg, provider or default, availability=lambda r: True)
 
     def extract(self, gw, n, who=None, tokens=1000, pages=1):
         return gw.extract(who or self.res, self.rec, job_id=f"job-{n}", idempotency_key=f"key-{n}",
@@ -171,7 +172,9 @@ class FailureTests(Base):
     def test_provably_not_dispatched_is_released(self):
         def refuse(request, model):
             raise NotDispatched()
-        self.assertEqual(self.extract(self.gateway(provider=refuse), 1)["state"], "CANCELLED")
+        gw = self.gateway(provider=refuse)
+        self.assertEqual(self.extract(gw, 1)["state"], "RETRY_PENDING")   # attempt 1 of 2, still reserved
+        self.assertEqual(self.extract(gw, 1)["state"], "CANCELLED")       # attempt 2: exhausted, released
         self.assertEqual(self.store.usage(INST, period="day", key="2026-12-14")["tokens"], 0)
 
     def test_invalid_provider_result_is_not_returned_and_stays_counted(self):
@@ -206,7 +209,8 @@ class DurabilityTests(Base):
     def test_restart_keeps_totals_and_idempotency(self):
         gw = self.gateway()
         self.extract(gw, 1)
-        restarted = AIGateway(UsageStore(self.path, clock=lambda: self.now), config(), self.reg, gw.provider)
+        restarted = AIGateway(UsageStore(self.path, clock=lambda: self.now), config(), self.reg, gw.provider,
+                              availability=lambda r: True)
         self.assertTrue(self.extract(restarted, 1)["replay"])
         self.assertEqual(self.store.usage(INST, period="day", key="2026-12-14")["tokens"], 200)
 
