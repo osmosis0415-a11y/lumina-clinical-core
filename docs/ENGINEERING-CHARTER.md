@@ -2,7 +2,7 @@
 
 **Photograph once. Understand accurately. Write professionally. Verify before release.**
 
-Primary outcome: reduce resident retyping while matching the quality of the two AI-assisted reference drafts and preserving clinical truth. The drafts are silver references; only independently adjudicated source facts are gold. Never optimize prose at the expense of accuracy. No paid AI API, one Firebase project, one resident login, local inference; no per-case software quota. Storage, compute and free Firebase quotas still apply.
+Primary outcome: reduce resident retyping while matching the quality of the two AI-assisted reference drafts and preserving clinical truth. The drafts are silver references; only independently adjudicated source facts are gold. Never optimize prose at the expense of accuracy. Smartphone-only online-first PWA with compulsory AI. Start Basic with one approved economical hosted model, server-side keys, configurable quotas and hard spend caps; Premium disabled. No paid activation without founder approval. Offline capture and queued jobs support interruptions. Firebase identity is optional; provider and storage choice pending review.
 
 ## Development sequence
 1. Establish reproducible baseline, synthetic tests and clinician-approved frozen references.
@@ -17,7 +17,7 @@ Primary outcome: reduce resident retyping while matching the quality of the two 
 ## Definition of done for each increment
 - Scope and acceptance tests specified before implementation.
 - Synthetic regression suite passes; report actual test status.
-- For changes affecting clinical output, run the same authorized frozen Medicine and OBG references locally, plus independent unseen cases; report metrics and critical errors. If unavailable, mark NOT MEASURED, not passed.
+- For changes affecting clinical output, run the same authorized frozen Medicine and OBG references in an institution-approved environment (local only until cloud approval), plus independent unseen cases; report metrics and critical errors. If unavailable, mark NOT MEASURED, not passed.
 - Record commit, model/runtime version, prompt/schema version, dataset hash, configuration, latency, corrections and review status. Never publish identifiable records or fine-grained patient outputs.
 - Compare like-for-like references and reject critical regressions. No fabricated performance claims.
 - Review code and integration/security impact; keep rollback available.

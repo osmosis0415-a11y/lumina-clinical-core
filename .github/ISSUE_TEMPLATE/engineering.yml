@@ -1,0 +1,25 @@
+name: Engineering task
+description: Bounded Lumina development assignment
+body:
+  - type: input
+    id: owner
+    attributes:
+      label: Agent and branch
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and owned files
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria and tests
+    validations:
+      required: true
+  - type: textarea
+    id: blockers
+    attributes:
+      label: Dependencies and blockers

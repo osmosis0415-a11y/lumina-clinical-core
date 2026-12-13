@@ -1,0 +1,35 @@
+name: Repository status
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  actions: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate read-only status summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          {
+            echo '# Lumina engineering status'
+            echo 'Clinical readiness: NOT ESTABLISHED. No deployment authorization.'
+            echo '## Branch comparisons against main'
+            for branch in gpt-architecture claude-clinical-engine neon-multimodal-intelligence gemini-evaluation antigravity-integration; do
+              echo "### feature/$branch"
+              gh api "repos/$GH_REPO/compare/main...feature/$branch" --jq '"Ahead: "+(.ahead_by|tostring)+", behind: "+(.behind_by|tostring)' || echo 'Comparison unavailable'
+            done
+            echo '## Open issues'
+            gh issue list --repo "$GH_REPO" --limit 50
+            echo '## Open pull requests'
+            gh pr list --repo "$GH_REPO" --limit 50
+            echo '## Recent workflow runs'
+            gh run list --repo "$GH_REPO" --limit 15
+            echo 'Clinical LCQI: NOT MEASURED unless separately documented.'
+          } >> "$GITHUB_STEP_SUMMARY"
