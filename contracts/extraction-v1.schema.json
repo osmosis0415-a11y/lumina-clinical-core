@@ -11,11 +11,15 @@
   "properties": {
     "source_sha256": {
       "type": "string",
-      "pattern": "^[a-f0-9]{64}$"
+      "pattern": "^[a-f0-9]{64}$",
+      "minLength": 64,
+      "maxLength": 64
     },
     "encounter_id": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 4000,
+      "pattern": "\\S"
     },
     "candidates": {
       "type": "array",
@@ -32,28 +36,34 @@
         "properties": {
           "field": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
           },
           "transcription": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 4000
           },
           "region": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 4000
           },
           "date_as_written": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 4000
           },
           "status": {
             "const": "UNVERIFIED"
           }
         }
-      }
+      },
+      "maxItems": 500
     }
   }
 }

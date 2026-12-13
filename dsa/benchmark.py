@@ -41,12 +41,17 @@ def evaluate(reference,predictions,version):
             group["incorrect"]+=1
         if row.get("critical",False):
             group["critical_errors"]+=1
-    extra=len(observed.keys()-expected.keys())
+    extra_keys=observed.keys()-expected.keys()
+    extra=len(extra_keys)
     totals={k:sum(g[k] for g in groups.values()) for k in ("total","correct","missing","incorrect","critical_errors")}
     refhash=hashlib.sha256(json.dumps(reference,sort_keys=True,allow_nan=False).encode()).hexdigest()
-    return {"schema":1,"version":version,"reference_hash":refhash,"timestamp":datetime.now(timezone.utc).isoformat(),
+    prediction_hash=hashlib.sha256(json.dumps(predictions,sort_keys=True,allow_nan=False).encode()).hexdigest()
+    correct=totals["correct"]
+    precision=correct/len(observed) if observed else 0.0
+    recall=correct/len(expected)
+    return {"schema":2,"scoring_method":"exact_union_v2","prediction_hash":prediction_hash,"precision":precision,"recall":recall,"f1":2*precision*recall/(precision+recall) if precision+recall else 0.0,"version":version,"reference_hash":refhash,"timestamp":datetime.now(timezone.utc).isoformat(),
             "cases":len({k[0] for k in expected}),"totals":totals,"categories":groups,
-            "unexpected_predictions":extra,"accuracy":totals["correct"]/totals["total"],
+            "unexpected_predictions":extra,"accuracy":correct/(len(expected)+extra),"reference_accuracy":recall,"unexpected_case_count":len({k[0] for k in extra_keys}-{k[0] for k in expected}),"unexpected_predictions_require_review":extra>0,
             "clinical_release_allowed":False}
 
 def main():
