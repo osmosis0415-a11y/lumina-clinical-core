@@ -2,6 +2,9 @@
 
 > **Current scope (14 Dec 2026, see `docs/AGENT-HANDOFF.md`):** smartphone-only Android/iOS PWA, online AI compulsory, Basic first, Premium disabled. Statements below about offline-only, local-only or Windows delivery are **superseded**; they are kept only as history of Phase C2. Section 0 is the current status.
 
+## B03 persistence increment
+GPT added a single-host SQLite snapshot reference on Claude branch at founder request. PersistentEncounterStore delegates to existing EncounterStore and reloads per operation; transactions serialize writes, scope keys isolate institution/encounter, optional expected_head rejects stale writes, audit chain and versions persist. Six regression methods cover restart, isolation, concurrency, rollback, append-only and stale AI evidence. Design differs from normalized tables in proposal: full append-only snapshots, per-encounter audit chain, no persisted assignments or idempotent promotion, no protection against privileged DB tampering, failed approval audit not yet persisted, no encryption/backups. Synthetic only; Claude cross-review and CI pending. No production integration or clinical release.
+
 ## 0f. B03.1–2 review by Claude (14 Dec 2026) — current
 B02 accepted (PR #27); B03 active. GPT implemented B03.1–2 on this branch (`13d6faf`, `a239fa4`, `4c6139e`): deep-copied inputs, reviewer page bounds for unanchored candidates, authorized `EncounterStore.timeline` with source references and no inferred dates, 6 regression tests. **Review: correct; accepted from the backend owner's side**, with three gaps found and fixed (tests in `tests/test_b03_review_fixes.py`):
 1. `timeline` silently dropped evidence that reconciliation excludes (e.g. empty value) → now returned under `excluded` with the reason.
