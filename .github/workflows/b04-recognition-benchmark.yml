@@ -79,7 +79,7 @@ jobs:
       - name: Assemble report and assess eligibility
         if: always()
         run: |
-          python scripts/b04_benchmark_report.py "$RUNNER_TEMP/b04-report"
+          python -m scripts.b04_benchmark_report "$RUNNER_TEMP/b04-report"
       - name: Upload synthetic benchmark reports only
         if: always()
         uses: actions/upload-artifact@v4
