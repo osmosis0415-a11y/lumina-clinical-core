@@ -1,0 +1,7 @@
+# B02.3 / B02.4 handoff
+
+Model router is deterministic, synthetic-only and has no provider transport. No approved runtime model is configured. The trusted server must supply scope, entitlement, capability and availability; READY is not dispatch authorization. Quota reservation must precede any eventual dispatch. Premium is rejected and no fallback exists. Provider health checks, timeout handling and real pricing are not implemented.
+
+Five draft JSON Schema 2020-12 interchange definitions: request, result, Basic policy, model manifest, evidence. Request wire version is 1; strip version and construct Scope and AIRequest only from authenticated server context. JSON arrays map to manifest tuples. Python validators remain required for strict integer representation, scope, source/anchor equality, geometry ordering, per-request token/page limits and candidate/anchor correspondence. Schema shape tests are not full JSON Schema conformance. Full parity fixtures and audited schema-validator dependency are outstanding.
+
+Claude proposal docs/proposals/AI-JOB-QUOTA-CONTRACT.md reviewed. The current single-source extraction request is narrower than that proposal; draft jobs, multiple sources, per-user daily/monthly durable reservations, provider/model/revision result provenance, retry states and clinical-text-free metering remain to reconcile before B02 acceptance. No external calls or clinical release.

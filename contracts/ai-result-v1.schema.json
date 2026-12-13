@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ai-result-v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "job_id",
+    "model",
+    "state",
+    "evidence",
+    "tokens",
+    "export_allowed"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "job_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "state": {
+      "enum": [
+        "COMPLETED",
+        "ABSTAINED",
+        "FAILED"
+      ]
+    },
+    "evidence": {
+      "anyOf": [
+        {
+          "$ref": "evidence-v2.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "export_allowed": {
+      "const": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "COMPLETED"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "$ref": "evidence-v2.schema.json"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "evidence": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}

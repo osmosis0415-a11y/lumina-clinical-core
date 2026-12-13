@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "evidence-v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "extraction",
+    "anchors"
+  ],
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "extraction": {
+      "$ref": "extraction-v1.schema.json"
+    },
+    "anchors": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "array",
+        "maxItems": 32,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "page",
+            "bbox",
+            "source_sha256"
+          ],
+          "properties": {
+            "page": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "bbox": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "source_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        }
+      }
+    }
+  }
+}
