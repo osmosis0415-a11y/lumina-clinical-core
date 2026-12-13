@@ -1,5 +1,6 @@
 """Optional offline synthetic line recognition comparison. Linux CPU only.
 No runtime downloads, remote code, real patient data or clinical authorization.
+Recommended checkpoint: microsoft/trocr-base-handwritten (safetensors).
 Run: python -m dsa.trocr_comparison --model-dir /approved/local/model
 """
 import argparse
@@ -24,7 +25,7 @@ def numeric_tokens(text):
 def score(rows):
     if not rows:
         raise ValueError("No measured rows")
-    numeric = [r for r in rows if numeric_tokens(r["reference"])]
+    numeric = [r for r in rows if numeric_tokens(r["reference"]) or numeric_tokens(r["prediction"])]
     latencies = [r["seconds"] for r in rows]
     return {"lines":len(rows),"exact":sum(r["reference"]==r["prediction"] for r in rows),
             "cer":sum(distance(r["reference"],r["prediction"]) for r in rows)/sum(len(r["reference"]) for r in rows),
