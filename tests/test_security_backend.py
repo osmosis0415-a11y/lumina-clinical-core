@@ -59,8 +59,14 @@ class ApprovalTests(unittest.TestCase):
         self.audit = AuditLog()
 
     def test_approval_binds_exact_version_and_keeps_export_blocked(self):
-        out = run(ENC, base_case())
-        a = approve(out["document"], base_case(), self.doc_user, self.rec, self.reg, self.audit,
+        facts = base_case() + [
+            f("c1","complaint.test","Fictional complaint"),
+            f("p2","progress.note","Documented review"),
+            f("dc1","discharge_condition.general","Documented condition"),
+            f("a1","advice.test","Documented advice"),
+            f("fu1","followup.test","Documented follow-up")]
+        out = run(ENC, facts, "inst-a")
+        a = approve(out["document"], facts, self.doc_user, self.rec, self.reg, self.audit,
                     attest_reviewed_sources=True, acknowledged=out["verification"]["major_issue_keys"])
         self.assertEqual(a["document_hash"], out["document"]["document_hash"])
         self.assertFalse(a["final_export_allowed"])

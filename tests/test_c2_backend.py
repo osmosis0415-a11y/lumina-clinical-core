@@ -248,6 +248,13 @@ class SecurityC2Tests(unittest.TestCase):
         doc["document_hash"] = document_hash(doc)
         with self.assertRaises(ValueError):
             approve(doc, facts, self.doc, self.rec, self.reg, self.audit, True, ack)
+        for extra in [f("c1","complaint.test","Fictional complaint"),
+                      f("p1","progress.note","Fictional review"),
+                      f("dc1","discharge_condition.general","Documented condition"),
+                      f("m1","medication.demo",{"status":"discharge"},assertion="absent"),
+                      f("a1","advice.test","Documented advice"),
+                      f("fu1","followup.test","Documented follow-up")]:
+            self.store.add_fact(self.res, extra)
         v3 = self.store.draft(self.res)
         a = self.store.approve(self.doc, v3["version"], v3["verification"]["major_issue_keys"], True)
         self.assertEqual(a["document_hash"], v3["document"]["document_hash"])
