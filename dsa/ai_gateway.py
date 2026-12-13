@@ -27,6 +27,7 @@ import hashlib
 import json
 import math
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -187,6 +188,7 @@ class UsageStore:
     def __init__(self, path, *, clock=_utc_now):
         self.path, self.clock = path, clock
         with self._connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")   # persistent per database file; set once
             info = list(db.execute("PRAGMA table_info(reservations)"))
             if info and [r["name"] for r in info if r["pk"]] != ["institution", "idem"]:
                 self._rebuild(db, info)   # older ledger with a global key: rebuild with namespaced keys
@@ -211,12 +213,20 @@ class UsageStore:
             db.execute("ROLLBACK")
             raise
 
+    @contextmanager
     def _connect(self):
+        """One short-lived connection per operation, always closed.
+
+        `with sqlite3.connect(...)` alone only commits; it does not close. Leaked handles break
+        SQLite in forked worker processes ("disk I/O error"), so every connection is closed here.
+        """
         db = sqlite3.connect(self.path, timeout=30, isolation_level=None)
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA busy_timeout=30000")
-        db.row_factory = sqlite3.Row
-        return db
+        try:
+            db.execute("PRAGMA busy_timeout=30000")
+            db.row_factory = sqlite3.Row
+            yield db
+        finally:
+            db.close()
 
     def _periods(self, tz):
         now = self.clock()
