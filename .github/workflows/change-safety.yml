@@ -28,6 +28,7 @@ jobs:
             'feature/neon-multimodal-intelligence': ('dsa/local_vision.py', 'dsa/image_preparation.py', 'dsa/batch_capture.py', 'vision/', 'tests/', 'docs/'),
             'feature/gemini-evaluation': ('benchmarks/', 'evaluation/', 'tests/', 'docs/'),
             'feature/antigravity-integration': ('integration/', 'clinical-workbench.html', 'benchmark-dashboard.html', 'tests/', 'docs/', 'frontend/'),
+            'feature/windows-alpha': ('packaging/windows/', 'installer/windows/', 'scripts/windows/', 'tests/windows/', 'docs/windows/'),
             'feature/github-coordination': ('.github/', 'docs/', 'scripts/'),
           }
           forbidden = re.compile(r'(^|/)(\.env($|\.)|patient_records|clinical_data|private_data|credentials|secrets)(/|$)|\.(pem|key|p12|pfx|sqlite3?|db|dcm|zip|gguf|safetensors)$',re.I)
