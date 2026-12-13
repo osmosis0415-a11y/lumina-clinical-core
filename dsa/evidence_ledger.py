@@ -8,6 +8,8 @@ from datetime import date
 from typing import Any, Optional
 import json
 import hashlib
+import math
+import re
 
 ASSERTIONS = frozenset({"present", "absent", "uncertain"})
 # Fields that must hold one value for the whole encounter, whatever the date.
@@ -20,6 +22,28 @@ BLOCKING_FLAGS = frozenset({"DUPLICATE_FACT_ID", "CROSS_PATIENT", "CROSS_INSTITU
 MAX_FACTS = 5000
 MAX_TEXT = 4000
 MAX_VALUE_JSON = 20000
+MAX_ANCHORS = 32
+_HEX64 = re.compile(r"[a-f0-9]{64}")
+
+
+def _anchor(a, source):
+    """Validate one evidence-v2-shaped anchor at the backend boundary; return a normalized copy."""
+    if not isinstance(a, dict) or set(a) != {"page", "bbox", "source_sha256"}:
+        raise ValueError("Invalid anchor")
+    if type(a["page"]) is not int or not 1 <= a["page"] <= 10000:
+        raise ValueError("Invalid anchor page")
+    sha = a["source_sha256"]
+    if not isinstance(sha, str) or not _HEX64.fullmatch(sha):
+        raise ValueError("Invalid anchor source digest")
+    if source.startswith("sha256:") and source != "sha256:" + sha:
+        raise ValueError("Anchor source does not match fact source")
+    box = a["bbox"]
+    if not isinstance(box, (list, tuple)) or len(box) != 4 or any(
+            type(n) not in (int, float) or not math.isfinite(n) or not 0 <= n <= 1 for n in box):
+        raise ValueError("Invalid anchor geometry")
+    if not (box[0] < box[2] and box[1] < box[3]):
+        raise ValueError("Degenerate anchor geometry")
+    return {"page": a["page"], "bbox": [float(n) for n in box], "source_sha256": sha}
 
 
 def _nonempty_str(v):
@@ -40,6 +64,7 @@ class Fact:
     assertion: str = "present"    # present | absent (documented negative) | uncertain
     institution: str = ""
     verbatim: str = ""            # original transcription, kept for audit
+    anchors: tuple = ()           # evidence-v2 style {"page","bbox","source_sha256"}; empty = location unknown
 
     def __post_init__(self):
         if not all(_nonempty_str(x) for x in (self.id, self.encounter, self.field, self.source, self.region)):
@@ -60,6 +85,11 @@ class Fact:
             raise ValueError("Evidence identity too long")
         if len(json.dumps(self.value, allow_nan=False)) > MAX_VALUE_JSON:
             raise ValueError("Value too large")
+        if not isinstance(self.anchors, (tuple, list)) or len(self.anchors) > MAX_ANCHORS:
+            raise ValueError("Invalid anchors")
+        object.__setattr__(self, "anchors", tuple(_anchor(a, self.source) for a in self.anchors))
+        if self.anchors and self.page not in {a["page"] for a in self.anchors}:
+            raise ValueError("Fact page must be one of its anchored pages")
 
     @property
     def verified(self):

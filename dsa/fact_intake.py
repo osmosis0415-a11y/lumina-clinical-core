@@ -40,7 +40,7 @@ def validate_extraction(payload):
 
 
 def promote(extraction, index, *, fact_id, confirmed_encounter, verified_by, page, field, value,
-            clinical_date, assertion, institution="", region=None, reviewer_read_source=False):
+            clinical_date, assertion, institution="", region=None, reviewer_read_source=False, anchors=()):
     """Create a verified Fact from one candidate after human review.
 
     clinical_date must be what the reviewer confirmed from the source, or None.
@@ -67,4 +67,4 @@ def promote(extraction, index, *, fact_id, confirmed_encounter, verified_by, pag
     return Fact(id=fact_id, encounter=confirmed_encounter, field=field, value=value,
                 source="sha256:" + extraction["source_sha256"], page=page, region=chosen_region,
                 clinical_date=clinical_date, verified_by=verified_by.strip(), assertion=assertion,
-                institution=institution, verbatim=cand["transcription"])
+                institution=institution, verbatim=cand["transcription"], anchors=tuple(anchors))

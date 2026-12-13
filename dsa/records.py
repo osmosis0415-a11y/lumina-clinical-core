@@ -51,7 +51,7 @@ class EncounterStore:
         return copy.deepcopy(stored)
 
     def promote_candidate(self, principal, extraction, index, *, fact_id, field, value, clinical_date, assertion,
-                          page, region=None, reviewer_read_source=False, known_identity=None):
+                          page, region=None, reviewer_read_source=False, known_identity=None, anchors=()):
         """The only supported path from an UNVERIFIED candidate to a verified fact.
 
         Reviewer, institution and encounter come from the session and this record, never
@@ -66,8 +66,43 @@ class EncounterStore:
         fact = promote(extraction, index, fact_id=fact_id, confirmed_encounter=self.record.encounter,
                        verified_by=principal.user_id, page=page, field=field, value=value,
                        clinical_date=clinical_date, assertion=assertion, institution=self.record.institution,
-                       region=region, reviewer_read_source=reviewer_read_source)
+                       region=region, reviewer_read_source=reviewer_read_source, anchors=anchors)
         return self.add_fact(principal, fact)
+
+    def promote_candidate_evidence(self, principal, evidence, index, *, page_count, fact_id, field, value,
+                                   clinical_date, assertion, page=None, region=None, reviewer_read_source=False,
+                                   known_identity=None):
+        """Promote from a proposed evidence-v2 envelope (B02 preparation; contract owned by GPT).
+
+        Validation uses the shared contracts.evidence_v2 module; if it is not installed this
+        fails closed. page_count must come from the server's own record of the stored source
+        (never from the model or the client); anchors outside it are refused.
+        """
+        try:
+            from contracts.evidence_v2 import validate_evidence
+        except ImportError as exc:
+            raise RuntimeError("evidence-v2 contract module unavailable; B02 not adopted") from exc
+        require(principal, "verify_fact", self.record, self._registry)
+        validate_evidence(evidence)
+        if type(page_count) is not int or page_count < 1:
+            raise ValueError("Server-side page count required")
+        if type(index) is not int or not 0 <= index < len(evidence["anchors"]):
+            raise ValueError("Candidate index out of range")
+        anchors = evidence["anchors"][index]
+        if any(a["page"] > page_count for a in anchors):
+            raise PermissionError("ANCHOR_OUTSIDE_SOURCE_PAGES")
+        if anchors:
+            pages = sorted({a["page"] for a in anchors})
+            page = pages[0] if page is None else page
+            if page not in pages:
+                raise ValueError("Fact page must be one of the anchored pages")
+            region = region or f"{len(anchors)} anchored box(es)"
+        elif page is None:
+            raise ValueError("Unanchored candidate: reviewer must state the page")
+        return self.promote_candidate(principal, evidence["extraction"], index, fact_id=fact_id, field=field,
+                                      value=value, clinical_date=clinical_date, assertion=assertion, page=page,
+                                      region=region, reviewer_read_source=reviewer_read_source,
+                                      known_identity=known_identity, anchors=anchors)
 
     def correct_fact(self, principal, fact_id, new_fact, reason):
         require(principal, "verify_fact", self.record, self._registry)

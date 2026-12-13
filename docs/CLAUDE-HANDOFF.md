@@ -2,7 +2,14 @@
 
 > **Current scope (14 Dec 2026, see `docs/AGENT-HANDOFF.md`):** smartphone-only Android/iOS PWA, online AI compulsory, Basic first, Premium disabled. Statements below about offline-only, local-only or Windows delivery are **superseded**; they are kept only as history of Phase C2. Section 0 is the current status.
 
-## 0. M0 synchronisation with the mobile Basic AI direction (current)
+## 0a. B02 preparation (14 Dec 2026) — current
+Ownership now: GPT authors `contracts/`, Claude reviews B02 and owns the clinical backend, server-side AI gateway and persistent jobs. The gate register still records B01 pending and B02 not unlocked, so this is preparation, not acceptance.
+- `Fact.anchors`: evidence-v2-shaped `{"page","bbox","source_sha256"}` anchors (max 32), validated at the backend boundary; empty = location unknown; fact page must be an anchored page; anchors enter the evidence hash.
+- `EncounterStore.promote_candidate_evidence`: promotes from an evidence-v2 envelope using GPT's `contracts.evidence_v2` (fails closed if absent), checks anchors against the server's own page count, keeps session-bound reviewer and quarantine checks.
+- `docs/proposals/AI-JOB-QUOTA-CONTRACT.md`: backend requirements for the job request/result, states, quota reservation/settlement, usage record (no clinical text) and entitlement contracts, with positive/negative fixture list, for GPT to author.
+- Tests: `tests/test_b02_evidence_backend.py`. Store tests skip without PR #11; a local dry-run merge with PR #11 runs them (136/136).
+
+## 0. M0 synchronisation with the mobile Basic AI direction (14 Dec, earlier)
 
 **Gates.** B01 pending founder acceptance; B02–B11 locked. Claude's gates: B02 (review with GPT/Neon), B03 clinical backend, B05 security (with GPT). Nothing on this branch is gate acceptance. No new B03/B05 features were started in M0; only review defects were fixed.
 
@@ -14,7 +21,7 @@
 |---|---|---|---|
 | 1 | `narrative.draft(generator=...)` is a synchronous callable. Online Basic AI needs queued jobs with model provenance, abstention, errors, quota reservation/settlement and idempotency. The draft must record provider/model identity instead of `"local"`. | B02 job request/result + usage contracts, then B06 orchestration | GPT (B02), Antigravity (B06), Claude adapts backend |
 | 2 | `dsa/local_generator.py` (loopback Ollama) is not the V1 path. It stays as a dev-only option; the V1 provider adapter must be server-side, keyed server-side, quota-checked. I will not build a competing provider adapter. | B04/B05/B06 | Neon / Claude+GPT / Antigravity |
-| 3 | `Fact` holds one `page` + free-text `region`; GPT's evidence v2 allows several normalized bbox anchors per candidate. Multi-anchor facts cannot be represented yet. | B02 agreement on evidence v2, then backend `anchors` field | GPT + Claude |
+| 3 | ~~Multi-anchor facts not representable~~ — backend side prepared in §0a (`Fact.anchors`); adoption needs B02 acceptance of evidence v2. | B02 acceptance | GPT + Claude |
 | 4 | `EncounterStore`, sessions and audit are in memory. B03 requires a persistent timeline; B05 requires encryption, key lifecycle, recovery, deletion. Storage provider not chosen. | Founder storage decision, B03/B05 | Founder, Claude/GPT |
 | 5 | Two auth/audit implementations (`dsa/access_control.py` + `dsa/audit_log.py` vs Antigravity `integration/auth_session.py`). | Single implementation decision | Founder/GPT |
 | 6 | `dsa/vision_adapter.py` is the backend's intake boundary check; Neon's B04 adapter produces candidates. To avoid competing implementations it must consume the shared contract validator once PR #11 is accepted (bounds now identical: 11/11 edge cases agree). | B02 acceptance | GPT, Claude |
