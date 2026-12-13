@@ -8,7 +8,17 @@ GPT added read-only authenticated clinical_review to both encounter stores; deri
 ## B03 persistence increment
 GPT added a single-host SQLite snapshot reference on Claude branch at founder request. PersistentEncounterStore delegates to existing EncounterStore and reloads per operation; transactions serialize writes, scope keys isolate institution/encounter, optional expected_head rejects stale writes, audit chain and versions persist. Six regression methods cover restart, isolation, concurrency, rollback, append-only and stale AI evidence. Design differs from normalized tables in proposal: full append-only snapshots, per-encounter audit chain, no persisted assignments or idempotent promotion, no protection against privileged DB tampering, failed approval audit not yet persisted, no encryption/backups. Synthetic only; Claude cross-review and CI pending. No production integration or clinical release.
 
-## 0f. B03.1–2 review by Claude (14 Dec 2026) — current
+## 0g. Claude cross-review of persistence + clinical review (PR #29/#30, 14 Dec 2026) — current
+Reviewed dsa/persistent_records.py and dsa/clinical_review.py. Clinical review: read-only, scoped sources, no treatment wording, excluded evidence surfaced; no change needed.
+Found and fixed in persistence:
+1. Refused writes lost their audit entries. An approval refused for unacknowledged major issues logged `approval_refused` in memory, then the rollback discarded it, so refusals were not in the durable audit trail. Now a refused write appends one audit-only revision (clinical state unchanged; never splices if the chain moved concurrently). Permission failures still write nothing.
+2. tests/test_persistent_records.py used `with sqlite3.connect()` (commits, does not close): ResourceWarning under -X dev, same class as the earlier CI "disk I/O error". Wrapped in closing().
+Verified (no change needed): an AI draft is refused as STALE_EVIDENCE when another worker/process instance changes evidence during the provider call.
+Tests actually run: full suite 242 OK, 1 skip; persistence tests clean under -X dev -W error::ResourceWarning; 15 repeated runs of persistence tests all OK.
+Limitations: audit chain is per encounter (not institution-wide); snapshot storage grows per write; single-host SQLite only; HMAC key source still a founder decision.
+Next: isolation/privacy suite across institutions in one DB file, performance baseline for snapshot growth, audit verification across restarts with a key.
+
+## 0f. B03.1–2 review by Claude (14 Dec 2026)
 B02 accepted (PR #27); B03 active. GPT implemented B03.1–2 on this branch (`13d6faf`, `a239fa4`, `4c6139e`): deep-copied inputs, reviewer page bounds for unanchored candidates, authorized `EncounterStore.timeline` with source references and no inferred dates, 6 regression tests. **Review: correct; accepted from the backend owner's side**, with three gaps found and fixed (tests in `tests/test_b03_review_fixes.py`):
 1. `timeline` silently dropped evidence that reconciliation excludes (e.g. empty value) → now returned under `excluded` with the reason.
 2. AI draft evidence snapshot (backlog item 4): a fact added while the AI was writing let the draft be stored against the newer evidence set → `EncounterStore.draft(expected_evidence_hash=...)` refuses with `STALE_EVIDENCE`; the gateway reports it, stores no version, usage stays settled.

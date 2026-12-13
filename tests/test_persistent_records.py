@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -77,7 +78,7 @@ class PersistentTests(unittest.TestCase):
         self.store.add_fact(self.user,self.fact())
         with self.assertRaises(ValueError): self.store.add_fact(self.user,self.fact())
         self.assertEqual(self.store.head(self.user),1)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db:
             for sql in ("DELETE FROM encounter_snapshots","UPDATE encounter_snapshots SET payload='{}'"):
                 with self.assertRaises(sqlite3.IntegrityError): db.execute(sql)
 

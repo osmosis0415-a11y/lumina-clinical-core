@@ -86,6 +86,7 @@ class PersistentEncounterStore:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             try:
                 revision, store = self._load(db)
+                audit_before = len(store._audit.entries())
                 if expected_head is not None and (type(expected_head) is not int or expected_head != revision):
                     raise ValueError("STALE_HEAD")
                 if method == "head":
@@ -100,7 +101,27 @@ class PersistentEncounterStore:
                 return result
             except BaseException:
                 db.rollback()
+                if write and "store" in locals() and len(store._audit.entries()) > audit_before:
+                    self._persist_audit_only(db, store)
                 raise
+
+    def _persist_audit_only(self, db, failed_store):
+        """A refused write (e.g. approval_refused) keeps clinical state unchanged but its audit entries.
+
+        Reloads the unchanged state in a new transaction and appends a revision whose only
+        difference is the audit chain, so refusals survive restarts like successful actions.
+        """
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            revision, fresh = self._load(db)
+            entries = failed_store._audit.entries()
+            if fresh._audit.entries() != entries[:len(fresh._audit.entries())]:
+                raise ValueError("Audit chain changed concurrently")   # never splice two chains
+            fresh._audit = AuditLog(entries, key=self.audit_key)
+            self._save(db, revision, fresh)
+            db.commit()
+        except BaseException:
+            db.rollback()
 
     def head(self, principal):
         return self._call(principal, "view", "head")
