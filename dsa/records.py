@@ -224,6 +224,10 @@ class EncounterStore:
             raise ValueError("Only the latest drafted version can be approved")
         stored = self._versions[-1]["document"]
         readiness = self.discharge_readiness(principal)
+        if readiness["missing_essential"]:
+            self._audit.append(principal.user_id, "approval_refused", self.record.encounter,
+                               reason="missing_essential", document_hash=stored["document_hash"])
+            raise ValueError("Essential documentation must be completed before approval")
         if readiness["conflicts"]:
             self._audit.append(principal.user_id, "approval_refused", self.record.encounter,
                                reason="unresolved_review_conflicts", document_hash=stored["document_hash"])
