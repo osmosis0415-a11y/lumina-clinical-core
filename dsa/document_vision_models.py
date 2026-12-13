@@ -1,6 +1,5 @@
 """Experimental offline document OCR adapters. No production provider or patient input."""
 import argparse
-import hashlib
 import io
 import json
 import os
@@ -80,13 +79,14 @@ def run(engine,directory):
     rows=[]
     for doc in documents():
         start=time.perf_counter()
+        raw=None
         try:
             pred,raw,truncated=model.recognize(doc["image"])
             m=evaluate(doc["reference"],pred,localization_supported=engine=="florence")
             status="TRUNCATED" if truncated else "MEASURED"
-        except ValueError:
+        except (ValueError,KeyError,TypeError):
             # Malformed outputs fail closed and count as missing, never fabricated.
-            pred=[];raw=None;status="INVALID_OUTPUT"
+            pred=[];status="INVALID_OUTPUT"
             m=evaluate(doc["reference"],pred,localization_supported=engine=="florence")
         rows.append({"id":doc["id"],"sha256":doc["sha256"],"reference":doc["reference"],
                      "predictions":pred,"raw":raw,"status":status,"seconds":time.perf_counter()-start,"metrics":m})
