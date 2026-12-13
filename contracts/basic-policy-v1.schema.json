@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "basic-policy-v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "page_limit",
+    "token_limit",
+    "budget_microunits"
+  ],
+  "properties": {
+    "page_limit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000
+    },
+    "token_limit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000
+    },
+    "budget_microunits": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000
+    }
+  }
+}
