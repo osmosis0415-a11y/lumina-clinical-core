@@ -28,13 +28,19 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "not": {
+            "pattern": "[^A-Za-z0-9_.:-]"
+          }
         },
         "encounter": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "not": {
+            "pattern": "[^A-Za-z0-9_.:-]"
+          }
         }
       }
     },
@@ -42,7 +48,10 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 128,
+      "not": {
+        "pattern": "[^A-Za-z0-9_.:-]"
+      }
     },
     "source_sha256": {
       "type": "string",
@@ -64,7 +73,10 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 128,
+      "not": {
+        "pattern": "[^A-Za-z0-9_.:-]"
+      }
     }
   }
 }
