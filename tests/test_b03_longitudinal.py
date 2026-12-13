@@ -70,7 +70,7 @@ class LongitudinalTests(unittest.TestCase):
             wrong=[f.id for f in facts if
                 (key=="A" and f.field=="lab.potassium" and f.value["value"]==5.8)
                 or (key=="C" and f.field=="lab.potassium" and f.value["value"]==6.1)
-                or (key=="C" and f.field=="medication.meropenem" and f.value["dose"]=="500")
+                or (key=="C" and f.field=="medication.meropenem" and f.value.get("dose")=="500")
                 or (key=="B" and f.field=="procedure.lscs" and f.clinical_date=="2026-04-03")]
             for fid in wrong:
                 store.retract_fact(res,fid,"Synthetic source adjudication: designated fixture misread")
