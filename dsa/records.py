@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from dsa.access_control import EncounterRecord, require
 from dsa.approval import approve as _approve
 from dsa.clinical_engine import run
+from contracts.ai_gateway_v1 import _id as _opaque_id
 from dsa.evidence_ledger import Fact
 from dsa.fact_intake import promote
 from dsa.vision_adapter import ingest
@@ -42,6 +43,7 @@ class EncounterStore:
             raise PermissionError("CROSS_PATIENT")
         if fact.institution not in ("", self.record.institution):
             raise PermissionError("CROSS_INSTITUTION")
+        _opaque_id(fact.id)   # ids travel through AI contracts (draft-result-v1): opaque syntax only
         if fact.id in self._facts or fact.id in self._retired:
             raise ValueError("Fact id already used")
         # Reviewer identity and institution are taken from the authenticated session.

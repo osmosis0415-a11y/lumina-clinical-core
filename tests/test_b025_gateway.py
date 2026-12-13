@@ -75,7 +75,7 @@ class RoutingTests(Base):
                           (self.gw(config=cfg(routes={"basic-default": replace(ROUTE, approved=False)})), "NO_APPROVED_MODEL")]:
             out = self.extract(g)
             self.assertEqual((out["state"], out["reason"]), ("UNAVAILABLE", reason))
-        self.assertIsNone(self.store.get("key-1"))
+        self.assertIsNone(self.store.get(INST, "key-1"))
         self.assertEqual(self.calls, [])
 
     def test_default_availability_is_closed(self):
@@ -91,7 +91,7 @@ class RoutingTests(Base):
             self.extract(self.gw(config=cfg(routes={"basic-default": replace(ROUTE, media=("pdf",))})), media="image")
         with self.assertRaises(QuotaExceeded):
             self.extract(self.gw(), pages=11)
-        self.assertIsNone(self.store.get("key-1"))
+        self.assertIsNone(self.store.get(INST, "key-1"))
 
     @unittest.skipIf(ai_gateway.select_basic is None, "GPT router (PR #20) not merged yet")
     def test_gpt_router_is_consulted(self):
@@ -113,7 +113,7 @@ class ProvenanceTests(Base):
     def test_ledger_and_result_provenance(self):
         out = self.extract(self.gw())
         self.assertEqual(out["provenance"], {"provider": "mock", "model": "mock-v1", "revision": "r2026-12"})
-        row = self.store.get("key-1")
+        row = self.store.get(INST, "key-1")
         self.assertEqual((row["provider"], row["model"], row["revision"], row["result_state"]),
                          ("mock", "mock-v1", "r2026-12", "COMPLETED"))
         digest = hashlib.sha256(json.dumps(out["result"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -132,9 +132,9 @@ class RetryTests(Base):
         g = self.gw(provider=flaky)
         self.assertEqual(self.extract(g)["state"], "RETRY_PENDING")
         self.assertEqual(self.extract(g)["state"], "COMPLETED")
-        self.assertEqual([e["to_state"] for e in self.store.events("key-1")],
+        self.assertEqual([e["to_state"] for e in self.store.events(INST, "key-1")],
                          ["RESERVED", "DISPATCHED", "RESERVED", "DISPATCHED", "SETTLED"])
-        self.assertEqual(self.store.get("key-1")["attempts"], 2)
+        self.assertEqual(self.store.get(INST, "key-1")["attempts"], 2)
 
     def test_unknown_is_never_retried_automatically(self):
         def timeout(request, model):
@@ -158,7 +158,7 @@ class RetryTests(Base):
             raise TimeoutError()
         self.extract(self.gw(provider=timeout))
         with self.assertRaises(ValueError):
-            self.store.transition("key-1", "RESERVED", "x", allowed_from=("UNKNOWN",), error="NOT_DISPATCHED")
+            self.store.transition(INST, "key-1", "RESERVED", "x", allowed_from=("UNKNOWN",), error="NOT_DISPATCHED")
 
 
 class DraftJobTests(Base):
@@ -192,7 +192,7 @@ class DraftJobTests(Base):
         self.assertEqual(out["verification"]["critical_count"], 0, out["verification"]["issues"])
         v = self.es.versions(self.res)[-1]
         self.assertEqual(v["provenance"]["model"], "mock-v1")
-        row = self.store.get("dkey-1")
+        row = self.store.get(INST, "dkey-1")
         self.assertEqual((row["kind"], row["state"], row["pages"]), ("draft", "SETTLED", 1))
         evidence = reconcile(ENC, self.es.facts(self.res), INST)["evidence_hash"]
         self.assertNotIn(evidence, json.dumps(self.store.metering(INST, month="2026-12")))
@@ -218,13 +218,13 @@ class DraftJobTests(Base):
         before = len(self.es.versions(self.res))
         out = self.draft(self.echo(kind="conflict"))
         self.assertEqual(out["state"], "UNKNOWN")
-        self.assertEqual(self.store.get("dkey-1")["error"], "INVALID_RESULT")
+        self.assertEqual(self.store.get(INST, "dkey-1")["error"], "INVALID_RESULT")
         self.assertEqual(len(self.es.versions(self.res)), before)
 
     def test_abstained_draft_settles_without_version(self):
         out = self.draft(self.echo(state="ABSTAINED"))
         self.assertEqual(out["state"], "ABSTAINED")
-        self.assertEqual(self.store.get("dkey-1")["state"], "SETTLED")
+        self.assertEqual(self.store.get(INST, "dkey-1")["state"], "SETTLED")
         self.assertEqual(self.es.versions(self.res), [])
 
     def test_draft_bound_to_evidence_set(self):
@@ -237,7 +237,7 @@ class DraftJobTests(Base):
         g = self.gw()
         out = g.draft(self.res, self.rec, self.es, job_id="draft-1", idempotency_key="dkey-1", max_tokens=800)
         self.assertEqual(out["reason"], "NO_DRAFT_PROVIDER")
-        self.assertIsNone(self.store.get("dkey-1"))
+        self.assertIsNone(self.store.get(INST, "dkey-1"))
 
 
 class MeteringTests(Base):
@@ -271,4 +271,4 @@ class MigrationTests(Base):
         db.close()
         store = UsageStore(old, clock=lambda: self.now)
         self.assertEqual(store.usage(INST, period="day", key="2026-12-14")["tokens"], 50)
-        self.assertIn("revision", store.get("k0"))
+        self.assertIn("revision", store.get(INST, "k0"))
