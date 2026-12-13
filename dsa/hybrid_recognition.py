@@ -7,7 +7,6 @@ Vision jobs remain subject to the existing AIGateway and model approval.
 import csv
 import io
 import os
-import re
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -49,13 +48,10 @@ def plan_recognition(principal,record,registry,source,page_kinds):
 
 def _capture(args, path, *, stdin=None):
     # Disk output capped via child file-size limit on Linux, no shell. No stderr or clinical text in errors.
-    import resource
-    def limit():
-        resource.setrlimit(resource.RLIMIT_FSIZE,(MAX_OUTPUT,MAX_OUTPUT))
     try:
         with path.open("wb") as out:
-            subprocess.run(args,input=stdin,stdout=out,stderr=subprocess.DEVNULL,check=True,timeout=20,
-                           env={**os.environ,"LC_ALL":"C","OMP_THREAD_LIMIT":"1"},preexec_fn=limit)
+            subprocess.run(["prlimit",f"--fsize={MAX_OUTPUT}:{MAX_OUTPUT}","--",*args],input=stdin,stdout=out,stderr=subprocess.DEVNULL,check=True,timeout=20,
+                           env={**os.environ,"LC_ALL":"C","OMP_THREAD_LIMIT":"1"})
         if path.stat().st_size>=MAX_OUTPUT: raise ValueError("PREVIEW_OUTPUT_LIMIT")
         return path.read_text(encoding="utf-8")
     except (OSError,subprocess.SubprocessError,UnicodeError) as exc:
