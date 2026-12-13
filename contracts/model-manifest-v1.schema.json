@@ -17,19 +17,28 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 128,
+      "not": {
+        "pattern": "[^A-Za-z0-9_.:-]"
+      }
     },
     "model": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 128,
+      "not": {
+        "pattern": "[^A-Za-z0-9_.:-]"
+      }
     },
     "revision": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 128,
+      "not": {
+        "pattern": "[^A-Za-z0-9_.:-]"
+      }
     },
     "media": {
       "type": "array",

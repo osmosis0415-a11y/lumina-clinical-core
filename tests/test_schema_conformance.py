@@ -1,6 +1,6 @@
 """Full-schema conformance: JSON Schema 2020-12 contracts vs the authoritative Python validators.
 
-Needs the `jsonschema` package (not in the CI baseline; skipped there). Locally:
+Requires `jsonschema` (installed by foundation CI). Locally:
     python3 -m pip install jsonschema && python3 -m unittest tests.test_schema_conformance
 
 Rules checked:
@@ -48,16 +48,11 @@ KNOWN_GAPS = {
     ("evidence-v2", "anchors.0.0.bbox=[1,0,0,1]"): "CONTEXT",      # x0 < x1 ordering
     ("evidence-v2", "anchors.0.0.bbox=[0,0,0,1]"): "CONTEXT",      # degenerate box
     ("evidence-v2", "anchors.0.0.source_sha256=foreign"): "CONTEXT",
-    ("ai-request-v1", "idempotency_key=k\\n"): "REGEX",
-    ("ai-request-v1", "job_id=a\\n"): "REGEX",
     ("ai-result-v1", "tokens=101"): "CONTEXT",                     # <= request.max_tokens
     ("ai-result-v1", "job_id=other"): "CONTEXT",
     ("ai-result-v1", "model=other"): "CONTEXT",
-    ("ai-result-v1", "evidence.anchors.0=[]"): "GAP",              # COMPLETED needs non-empty anchor groups
     ("ai-result-v1", "version=1.0"): "REPR",
     ("basic-policy-v1", "token_limit=1.0"): "REPR",
-    ("draft-result-v1", "claims={}"): "GAP",                       # COMPLETED needs >= 1 claim
-    ("draft-result-v1", "claims.course=[]"): "GAP",
     ("draft-result-v1", "claims.other=section"): "CONTEXT",        # sections come from the department profile
     ("draft-result-v1", "tokens=101"): "CONTEXT",
 }
@@ -143,10 +138,12 @@ def cases():
     return out
 
 
-@unittest.skipUnless(HAVE_JSONSCHEMA, "jsonschema not installed (not in CI baseline)")
+
 class SchemaConformanceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if not HAVE_JSONSCHEMA:
+            raise RuntimeError('Required schema validator dependency missing')
         cls.schemas = {p.name[:-len(".schema.json")]: json.loads(p.read_text()) for p in ROOT.glob("*.schema.json")}
         cls.registry = Registry().with_resources(
             [(n + ".schema.json", Resource.from_contents(s, default_specification=DRAFT202012)) for n, s in cls.schemas.items()])

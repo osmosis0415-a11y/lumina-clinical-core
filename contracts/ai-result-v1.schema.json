@@ -20,13 +20,19 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 128,
+      "not": {
+        "pattern": "[^A-Za-z0-9_.:-]"
+      }
     },
     "model": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 128,
+      "not": {
+        "pattern": "[^A-Za-z0-9_.:-]"
+      }
     },
     "state": {
       "enum": [
@@ -66,7 +72,22 @@
       "then": {
         "properties": {
           "evidence": {
-            "$ref": "evidence-v2.schema.json"
+            "$ref": "evidence-v2.schema.json",
+            "properties": {
+              "extraction": {
+                "properties": {
+                  "candidates": {
+                    "minItems": 1
+                  }
+                }
+              },
+              "anchors": {
+                "minItems": 1,
+                "items": {
+                  "minItems": 1
+                }
+              }
+            }
           }
         }
       },
