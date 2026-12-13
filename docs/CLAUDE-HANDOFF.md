@@ -11,7 +11,49 @@ GPT added read-only authenticated clinical_review to both encounter stores; deri
 ## B03 persistence increment
 GPT added a single-host SQLite snapshot reference on Claude branch at founder request. PersistentEncounterStore delegates to existing EncounterStore and reloads per operation; transactions serialize writes, scope keys isolate institution/encounter, optional expected_head rejects stale writes, audit chain and versions persist. Six regression methods cover restart, isolation, concurrency, rollback, append-only and stale AI evidence. Design differs from normalized tables in proposal: full append-only snapshots, per-encounter audit chain, no persisted assignments or idempotent promotion, no protection against privileged DB tampering, failed approval audit not yet persisted, no encryption/backups. Synthetic only; Claude cross-review and CI pending. No production integration or clinical release.
 
-## 0g. Claude cross-review of persistence + clinical review (PR #29/#30, 14 Dec 2026) — current
+## 0h. B03 isolation, keyed integrity and storage growth (Claude, 14 Dec 2026) — current
+Founder decision 14 Dec 2026: strict conflict rule kept (PR #31). For the audit key, use a generated test key now (synthetic only) and a server environment secret before any pilot. No paid key service.
+
+**Gap found:** with the audit key set, a person with file access could still insert a new revision with an altered diagnosis, or with the audit trail emptied, and it loaded normally. The key protected audit entries only, not the stored record.
+**Fix (dsa/persistent_records.py):** append-only `snapshot_seals` table. Each revision gets an HMAC over institution, encounter, revision, a payload digest and the previous seal. Reads refuse with `UNSIGNED_SNAPSHOT`, `SNAPSHOT_SEAL_INVALID` or `SEAL_CHAIN_BROKEN`. Opening a sealed encounter without the key raises `AUDIT_KEY_REQUIRED`. Audit entries for another encounter are refused on load. `verify_integrity(auditor)` checks every revision (seal, chain, contiguity, append-only audit) and returns `head_seal`. Keyless dev mode is unchanged.
+**Tests (`tests/test_b03_integrity_isolation.py`, 15):**
+- One file shared by two institutions with the same encounter id, plus a second encounter.
+- Cross-institution sessions are refused on every path.
+- Foreign facts cannot be added.
+- Audit trails stay separate and hold no clinical text.
+- A seal copied across institutions is refused.
+- A forged keyless row with foreign evidence is refused.
+- Concurrent writers in three scopes stay separate.
+- Restart with the same key verifies.
+- An unsealed altered diagnosis is refused.
+- A truncated audit sealed with the wrong key is refused.
+- An in-place edit after dropping triggers is detected.
+- An edit to an older revision is found by the full check.
+- A missing, wrong or short key is refused.
+- A refused approval is sealed and survives restart.
+- The integrity report is auditor-only.
+
+**Tests actually run:** full suite 262 OK, 1 skip. New file clean under `-X dev -W error::ResourceWarning`. New file run 10 times, all OK.
+**Storage growth (tests/bench_storage_growth.py, this container, keyed):**
+
+| facts | head payload | all payloads | file | write ms | read ms |
+|---|---|---|---|---|---|
+| 25 | 18 KB | 0.23 MB | 0.27 MB | 2.8 | 1.7 |
+| 100 | 72 KB | 3.6 MB | 3.7 MB | 4.1 | 3.4 |
+| 200 | 144 KB | 14.4 MB | 14.6 MB | 6.9 | 5.6 |
+| 400 | 288 KB | 57.7 MB | 58.1 MB | 19.8 | 12.0 |
+
+Every write stores a full copy of the record, so storage grows with the square of the fact count. Acceptable for synthetic BUILD. Not acceptable for real wards (a long stay with daily labs exceeds 100 MB). Recommendation: move to the row-per-event tables in docs/proposals/B03-PERSISTENT-ENCOUNTER-STORE.md, or keep periodic snapshots plus deltas. GPT is the architecture owner: proposal only, nothing changed.
+
+**Limitations:**
+- Deleting the newest revisions (rollback) is detectable only against an externally kept `head_seal`.
+- Production key loading, rotation and backup are not implemented.
+- The strict conflict rule still forces retraction for genuine same-day changes (policy open).
+- No real data, no deployment.
+
+**Next:** GPT/founder to decide the storage redesign and the external head-seal anchor. Then a B03 acceptance record.
+
+## 0g. Claude cross-review of persistence + clinical review (PR #29/#30, 14 Dec 2026)
 Reviewed dsa/persistent_records.py and dsa/clinical_review.py. Clinical review: read-only, scoped sources, no treatment wording, excluded evidence surfaced; no change needed.
 Found and fixed in persistence:
 1. Refused writes lost their audit entries. An approval refused for unacknowledged major issues logged `approval_refused` in memory, then the rollback discarded it, so refusals were not in the durable audit trail. Now a refused write appends one audit-only revision (clinical state unchanged; never splices if the chain moved concurrently). Permission failures still write nothing.
