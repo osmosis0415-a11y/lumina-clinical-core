@@ -1,0 +1,12 @@
+# GPT architecture handoff — preparation only
+B01 acceptance precedes B02 acceptance. This branch does not authorize clinical deployment.
+## Contracts
+Extraction v1 remains the compatibility baseline. Proposed evidence v2 wraps v1 without changing candidate semantics. Anchors are normalized left/top/right/bottom coordinates on one-based pages of the original source. Empty anchors mean unknown, never verified. Original orientation and page transform must be resolved by the vision adapter; cross-source evidence requires a future explicit contract. Backend must verify source ownership and actual page bounds; hashes do not establish identity. Claude and Neon must agree and demonstrate adapter compatibility before adoption.
+## Security
+Trust boundaries: uploaded files and model output are untrusted; use local isolated parsing, size/page/time limits, no executable content, no external inference by default. Backend binds institution, encounter and authenticated reviewer; deny cross-encounter access, audit changes, encrypt sensitive storage and backups, and verify recovery and deletion. Never trust a client approval boolean. No patient records in GitHub, CI, logs or external agents. Require threat-model review and negative authorization tests.
+## Documents
+Use a versioned hospital-approved template, deterministic section mapping from reviewed facts, explicit unknowns, source anchors and conflict flags. Never infer diagnoses, dates, medications or advice. Draft generation is separate from export authorization. Bind clinician approval to the exact document digest, encounter, template version and reviewer session; any edit invalidates approval. Block export on unresolved critical conflicts, missing required review or stale approval. B08 requires template fidelity and negative export tests.
+## Evaluation
+Freeze synthetic reference, predictions, source manifest and exact commit; report exact-union accuracy, precision, recall, F1, unexpected facts and adjudicated critical errors. Separate synthetic parser results from actual handwriting evaluation. Independent evaluator must reproduce results on held-out fixtures; report abstentions, missing facts, cross-patient contamination, negation/date/unit errors and unsupported claims. Never label synthetic scores clinical LCQI.
+## Acceptance
+Record CI URLs and exact SHA, independent review and limitations for each gate. Founder retains merge authority. All clinical claims remain unmeasured; no independent verification claimed.
