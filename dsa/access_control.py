@@ -9,9 +9,10 @@ from dataclasses import dataclass, field
 import secrets
 
 ROLE_PERMISSIONS = {
-    "resident": frozenset({"view", "verify_fact", "draft"}),
-    "treating_clinician": frozenset({"view", "verify_fact", "draft", "approve"}),
+    "resident": frozenset({"view", "verify_fact", "draft", "ai_request"}),
+    "treating_clinician": frozenset({"view", "verify_fact", "draft", "approve", "ai_request"}),
     "auditor": frozenset({"view_audit"}),
+    "usage_operator": frozenset({"reconcile_usage"}),  # no clinical access
 }
 
 

@@ -2,7 +2,19 @@
 
 > **Current scope (14 Dec 2026, see `docs/AGENT-HANDOFF.md`):** smartphone-only Android/iOS PWA, online AI compulsory, Basic first, Premium disabled. Statements below about offline-only, local-only or Windows delivery are **superseded**; they are kept only as history of Phase C2. Section 0 is the current status.
 
-## 0a. B02 preparation (14 Dec 2026) — current
+## 0b. B02 increment: durable AI gateway accounting (14 Dec 2026) — current
+Assigned by `docs/B02-USAGE-HANDOFF.md` (founder authorized B02 development; acceptance still pending). Module `dsa/ai_gateway.py`, building on GPT's `contracts/ai_gateway_v1.py` (`AIRequest`, `Scope`, `validate_result`):
+- **Durable, transactional ledger** (`UsageStore`): SQLite WAL + `BEGIN IMMEDIATE`; safe across worker processes and restarts. Idempotent `reserve` (same key + same request digest = replay, never re-dispatch; different body = conflict; duplicate `job_id` refused).
+- **Limits:** per user and per institution, per day and per month (pages, tokens, spend in integer microunits), all four checked in one transaction before dispatch. Periods use the institution's configured time zone. **Every limit defaults to zero**, so nothing dispatches until configured.
+- **Dispatch state:** `RESERVED → DISPATCHED → SETTLED | UNKNOWN | CANCELLED`, `UNKNOWN → SETTLED | CANCELLED`; enforced by the store (monotonic, terminal states final) with an event log. DISPATCHED is written **before** the provider call; timeouts, crashes and invalid results become `UNKNOWN` and stay counted; only `NotDispatched` (provable no-send) releases usage. Settlement ≤ reservation.
+- **Reconciliation:** `usage_operator` role (no clinical permissions) resolves `UNKNOWN` jobs from the provider's own usage report; `unresolved()` lists them.
+- **Trusted configuration:** `Route` allowlist (provider, model, per-page and per-1k-token rates, request maxima); Premium routes refused; actual cost computed from configured rates × validated token count, never from provider or client.
+- **Authorization before any external call:** `ai_request` permission (resident, treating clinician); scope and requester from the session/record; outsiders and auditors refused with no ledger row and no provider call.
+- **No clinical text in the ledger:** IDs, digests and numbers only (tested on the database file).
+- Tests: `tests/test_ai_gateway_durable.py` (17), including a 6-process race (12 requests, exactly the allowed number granted; stable over 10 repeated runs) and restart.
+- Not done (later gates): real provider adapter (B04), production storage/encryption/backups (B05), job queue and retries (B06), per-encounter draft jobs, alerting on stale `DISPATCHED`/`UNKNOWN` rows. Contract gaps for GPT: `AIRequest` has no requester or route field; the gateway records them alongside.
+
+## 0a. B02 preparation (14 Dec 2026)
 Ownership now: GPT authors `contracts/`, Claude reviews B02 and owns the clinical backend, server-side AI gateway and persistent jobs. The gate register still records B01 pending and B02 not unlocked, so this is preparation, not acceptance.
 - `Fact.anchors`: evidence-v2-shaped `{"page","bbox","source_sha256"}` anchors (max 32), validated at the backend boundary; empty = location unknown; fact page must be an anchored page; anchors enter the evidence hash.
 - `EncounterStore.promote_candidate_evidence`: promotes from an evidence-v2 envelope using GPT's `contracts.evidence_v2` (fails closed if absent), checks anchors against the server's own page count, keeps session-bound reviewer and quarantine checks.
