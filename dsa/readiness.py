@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 from dsa.reconciliation import reconcile
+from dsa.chronology import build_timeline
 from dsa.narrative import PROFILES
 from dsa.claim_verifier import verify
 
@@ -32,6 +33,12 @@ def conflict_groups(rec):
                 add("MEDICATION_ORDER", ref, [e["evidence_id"] for e in med["events"]
                     if e["clinical_date"] == day and e["status"] in ("ordered","prescribed")
                     and e["assertion"] == "present"])
+    for kind, ref in build_timeline(rec)["flags"]:
+        if kind == "EVENT_DATE_CONFLICT":
+            field, dates = ref.rsplit("@", 1)
+            add("EVENT_DATE", ref, [i for o in rec["observations"]
+                if o["field"] == field and o["clinical_date"] in dates.split("|")
+                for i in o["evidence_ids"]])
     return sorted(groups, key=lambda g: g["key"])
 
 def assess(encounter, institution, facts, document=None, department="general_medicine"):
