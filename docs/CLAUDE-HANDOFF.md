@@ -5,6 +5,9 @@
 ## 0e. B03 preparation (14 Dec 2026) — current
 B02 items done and merged (PR #23; readiness record on issue #9); B02 acceptance pending with GPT/founder. B03 design written as preparation only: `docs/proposals/B03-PERSISTENT-ENCOUNTER-STORE.md` (durable, transactional, append-only encounter store behind a repository interface; isolation by construction; test plan mapped to the B03 register row; increments B03.1–B03.5; decisions needed). No B03 code.
 
+## B03.1–2 initial implementation — 14 Dec 2026 IST
+B02 accepted by merged PR #27. GPT implemented a bounded backend increment on the designated Claude branch under founder request; Claude review required. EncounterStore.timeline exposes authorized active-evidence chronology with source references and no inferred dates. Deep-copy inputs and enforce reviewer page bounds. Six regression methods cover isolation, mutation, chronology, corrections and retractions. Existing persistent-store proposal retained for review; SQLite persistence, concurrency and restart tests not yet implemented. No clinical deployment. CI pending.
+
 ## 0d. Pre-B03 compatibility and verification (14 Dec 2026)
 Founder list: wire the shared draft validator, verify full schema conformance and durable accounting edge cases, multi-document = one extraction job per source then encounter-level synthesis (batch orchestration is B06).
 
