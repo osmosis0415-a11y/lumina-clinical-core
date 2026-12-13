@@ -54,7 +54,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(row["omitted"][0]["date"],"2026-12-02")
         self.assertEqual(row["undated_evidence_ids"],["l5"])
         self.assertEqual(set(v["sources"]),{"l1","l2","l3","l4","l5"})
-        self.assertTrue(any(k=="INV_UNIT_MISMATCH" for k,r in v["investigation_flags"] if False) if "investigation_flags" in v else any(k=="INV_UNIT_MISMATCH" for k,r in v["investigations"]["flags"]))
+        self.assertTrue(any(k=="INV_UNIT_MISMATCH" for k,r in v["investigations"]["flags"]))
 
     def test_different_date_basis_not_combined(self):
         self.add("a","lab.creatinine",{"value":1,"unit":"mg/dL","collected":"2026-12-01"})
