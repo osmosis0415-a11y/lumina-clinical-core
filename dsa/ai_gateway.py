@@ -537,10 +537,20 @@ class AIGateway:
 
         def generator(section, section_items):
             return proposed.get(section, section_items)
-        version = encounter_store.draft(principal, department=department, generator=generator, provenance=provenance)
+        try:
+            # The AI wrote for the evidence set the job was reserved for; refuse to store it against changed evidence.
+            version = encounter_store.draft(principal, department=department, generator=generator,
+                                            provenance=provenance, expected_evidence_hash=request.source_sha256)
+        except ValueError as exc:
+            if str(exc) != "STALE_EVIDENCE":
+                raise
+            return {"job_id": job_id, "state": "STALE_EVIDENCE", "replay": False, "provenance": provenance,
+                    "ai_text_used": False, "reason": "Evidence changed while the draft was generated; start a new job"}
+        ai_used = version.get("generator_error") is None and version["document"]["generator"] == "local"
         return {"job_id": job_id, "state": result["state"], "replay": False, "version": version["version"],
-                "verification": version["verification"], "provenance": provenance,
-                "generator_error": version.get("generator_error"), "ignored_sections": ignored}
+                "verification": version["verification"], "provenance": provenance if ai_used else None,
+                "ai_text_used": ai_used, "generator_error": version.get("generator_error"),
+                "ignored_sections": ignored}
 
     def reconcile(self, principal, record, idempotency_key, *, actual_tokens, outcome):
         """Operator resolves an UNKNOWN job from the provider's own usage report (bound rates apply)."""

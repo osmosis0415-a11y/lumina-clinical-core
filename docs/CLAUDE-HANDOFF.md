@@ -2,7 +2,14 @@
 
 > **Current scope (14 Dec 2026, see `docs/AGENT-HANDOFF.md`):** smartphone-only Android/iOS PWA, online AI compulsory, Basic first, Premium disabled. Statements below about offline-only, local-only or Windows delivery are **superseded**; they are kept only as history of Phase C2. Section 0 is the current status.
 
-## 0e. B03 preparation (14 Dec 2026) — current
+## 0f. B03.1–2 review by Claude (14 Dec 2026) — current
+B02 accepted (PR #27); B03 active. GPT implemented B03.1–2 on this branch (`13d6faf`, `a239fa4`, `4c6139e`): deep-copied inputs, reviewer page bounds for unanchored candidates, authorized `EncounterStore.timeline` with source references and no inferred dates, 6 regression tests. **Review: correct; accepted from the backend owner's side**, with three gaps found and fixed (tests in `tests/test_b03_review_fixes.py`):
+1. `timeline` silently dropped evidence that reconciliation excludes (e.g. empty value) → now returned under `excluded` with the reason.
+2. AI draft evidence snapshot (backlog item 4): a fact added while the AI was writing let the draft be stored against the newer evidence set → `EncounterStore.draft(expected_evidence_hash=...)` refuses with `STALE_EVIDENCE`; the gateway reports it, stores no version, usage stays settled.
+3. Fallback shown as AI output (backlog item 4): if narrative assembly fell back to deterministic text, the gateway still returned AI provenance → now `ai_text_used: false`, `provenance: null`, `generator_error` set.
+Remaining B03 work per `docs/B03-CLINICAL-ACCEPTANCE.md` and the persistent-store design: SQLite persistence, restart and concurrency tests, medication/investigation review views, audit integrity across restarts.
+
+## 0e. B03 preparation (14 Dec 2026)
 B02 items done and merged (PR #23; readiness record on issue #9); B02 acceptance pending with GPT/founder. B03 design written as preparation only: `docs/proposals/B03-PERSISTENT-ENCOUNTER-STORE.md` (durable, transactional, append-only encounter store behind a repository interface; isolation by construction; test plan mapped to the B03 register row; increments B03.1–B03.5; decisions needed). No B03 code.
 
 ## B03.1–2 initial implementation — 14 Dec 2026 IST

@@ -149,6 +149,8 @@ class EncounterStore:
         used.update(fid for event in view["undated"] for fid in event["evidence_ids"])
         return copy.deepcopy({**view, "evidence_hash": rec["evidence_hash"],
                               "sources": {fid: refs[fid] for fid in sorted(used)},
+                              # Evidence that cannot be placed (e.g. empty value) is listed, never dropped silently.
+                              "excluded": rec["excluded"],
                               "status": "DRAFT_ONLY", "final_export_allowed": False})
 
     # -- documents --------------------------------------------------------
@@ -158,10 +160,18 @@ class EncounterStore:
         result = run(self.record.encounter, tuple(self._facts.values()), self.record.institution, department=department)
         return copy.deepcopy(result["document"]["claims"])
 
-    def draft(self, principal, department="general_medicine", generator=None, provenance=None):
+    def draft(self, principal, department="general_medicine", generator=None, provenance=None,
+              expected_evidence_hash=None):
+        """Create a new immutable draft version.
+
+        expected_evidence_hash: when the draft text was produced for a specific evidence set (AI draft
+        jobs), the version is refused if the evidence changed meanwhile (STALE_EVIDENCE); nothing is stored.
+        """
         require(principal, "draft", self.record, self._registry)
         result = run(self.record.encounter, tuple(self._facts.values()), self.record.institution,
                      generator=generator, department=department)
+        if expected_evidence_hash is not None and result["document"]["evidence_hash"] != expected_evidence_hash:
+            raise ValueError("STALE_EVIDENCE")
         version = {"version": len(self._versions) + 1, "created_by": principal.user_id, "created_at": _now(),
                    "document": result["document"], "verification": result["verification"],
                    "preview": result["preview"], "generator_error": result["generator_error"],
