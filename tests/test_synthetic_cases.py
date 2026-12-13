@@ -132,6 +132,17 @@ class SyntheticCaseTests(unittest.TestCase):
         # The treating clinician resolves the conflict against the source by retracting the misread entry.
         wrong = next(fc for fc in store.facts(res) if fc.field == "lab.potassium" and fc.value["value"] == 6.1)
         store.retract_fact(res, wrong.id, "Source re-read: value belongs to another patient's report")
+        # Strict rule (founder decision, 14 Dec 2026): every conflict group must be resolved against the
+        # source before approval. Synthetic case: the 500 mg same-day meropenem entry is treated as a misread.
+        ready = store.discharge_readiness(res)
+        group = next(g for g in ready["conflicts"] if g["kind"] == "MEDICATION_ORDER")
+        misread = next(fc.id for fc in store.facts(res)
+                       if fc.field == "medication.meropenem" and fc.value["dose"] == "500")
+        after = store.resolve_conflict(doc, group["key"], retract_ids=[misread],
+                                       reason="Source re-read: 500 mg entry misread; chart shows 1 g",
+                                       expected_evidence_hash=ready["evidence_hash"],
+                                       attest_reviewed_sources=True)
+        self.assertEqual(after["conflicts"], [])
         v2 = store.draft(res)
         approval = store.approve(doc, v2["version"], v2["verification"]["major_issue_keys"], True)
         self.assertEqual(approval["status"], "CLINICIAN_APPROVED_DRAFT")

@@ -14,6 +14,7 @@ from dsa.access_control import EncounterRecord, require
 from dsa.approval import approve as _approve
 from dsa.clinical_engine import run
 from dsa.clinical_review import review
+from dsa.readiness import assess, conflict_groups
 from dsa.reconciliation import reconcile
 from dsa.chronology import build_timeline
 from contracts.ai_gateway_v1 import _id as _opaque_id
@@ -142,6 +143,31 @@ class EncounterStore:
         require(principal, "view", self.record, self._registry)
         return review(self.record.encounter, self.record.institution, self.facts(principal))
 
+    def discharge_readiness(self, principal, department="general_medicine"):
+        require(principal, "view", self.record, self._registry)
+        doc = self._versions[-1]["document"] if self._versions else None
+        return assess(self.record.encounter, self.record.institution, self.facts(principal), doc, department)
+
+    def resolve_conflict(self, principal, key, *, retract_ids, reason, expected_evidence_hash,
+                         attest_reviewed_sources=False):
+        require(principal, "verify_fact", self.record, self._registry)
+        if attest_reviewed_sources is not True or not isinstance(reason, str) or not reason.strip():
+            raise ValueError("Source review and reason required")
+        rec = reconcile(self.record.encounter, tuple(self._facts.values()), self.record.institution)
+        if expected_evidence_hash != rec["evidence_hash"]:
+            raise ValueError("STALE_EVIDENCE")
+        group = next((g for g in conflict_groups(rec) if g["key"] == key), None)
+        if group is None or not isinstance(retract_ids, (list, tuple)) or not retract_ids:
+            raise ValueError("Unknown conflict or empty selection")
+        if any(not isinstance(i,str) for i in retract_ids):
+            raise ValueError("Invalid evidence ids")
+        chosen = set(retract_ids)
+        if len(chosen) != len(retract_ids) or not chosen < set(group["evidence_ids"]):
+            raise ValueError("Retain at least one group member; only group evidence may be retired")
+        for i in sorted(chosen):
+            self.retract_fact(principal, i, reason)
+        return self.discharge_readiness(principal)
+
     def timeline(self, principal):
         """Authorized, read-only projection from active evidence; no inferred dates."""
         require(principal, "view", self.record, self._registry)
@@ -197,6 +223,11 @@ class EncounterStore:
         if not self._versions or version != self._versions[-1]["version"]:
             raise ValueError("Only the latest drafted version can be approved")
         stored = self._versions[-1]["document"]
+        readiness = self.discharge_readiness(principal)
+        if readiness["conflicts"]:
+            self._audit.append(principal.user_id, "approval_refused", self.record.encounter,
+                               reason="unresolved_review_conflicts", document_hash=stored["document_hash"])
+            raise ValueError("Resolve conflicts before approval")
         approval = _approve(copy.deepcopy(stored), tuple(self._facts.values()), principal, self.record,
                             self._registry, self._audit, attest_reviewed_sources, acknowledged)
         approval["version"] = version

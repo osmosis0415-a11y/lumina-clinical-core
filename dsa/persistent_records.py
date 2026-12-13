@@ -86,6 +86,8 @@ class PersistentEncounterStore:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             try:
                 revision, store = self._load(db)
+                audit_before = len(store._audit.entries())
+                original_audit = store._audit.entries()
                 if expected_head is not None and (type(expected_head) is not int or expected_head != revision):
                     raise ValueError("STALE_HEAD")
                 if method == "head":
@@ -99,7 +101,24 @@ class PersistentEncounterStore:
                 db.commit()
                 return result
             except BaseException:
-                db.rollback()
+                # Persist only explicit approval refusals, within the original write lock.
+                if write and "original_audit" in locals() and method == "approve":
+                    entries = store._audit.entries()[audit_before:]
+                    if entries and all(e["action"] == "approval_refused" for e in entries):
+                        try:
+                            _, fresh = self._load(db)
+                            fresh._audit = AuditLog(original_audit, key=self.audit_key)
+                            for e in entries:
+                                fresh._audit.append(e["actor"], e["action"], e["encounter"], **e["detail"])
+                            self._save(db, revision, fresh)
+                            db.commit()
+                        except BaseException:
+                            db.rollback()
+                            raise
+                    else:
+                        db.rollback()
+                else:
+                    db.rollback()
                 raise
 
     def head(self, principal):
@@ -113,6 +132,15 @@ class PersistentEncounterStore:
 
     def clinical_review(self, principal):
         return self._call(principal, "view", "clinical_review")
+
+    def discharge_readiness(self, principal, department="general_medicine"):
+        return self._call(principal, "view", "discharge_readiness", department)
+
+    def resolve_conflict(self, principal, key, *, expected_head, **kwargs):
+        if type(expected_head) is not int:
+            raise ValueError("Expected revision required")
+        return self._call(principal, "verify_fact", "resolve_conflict", key, write=True,
+                          expected_head=expected_head, **kwargs)
 
     def timeline(self, principal):
         return self._call(principal, "view", "timeline")
