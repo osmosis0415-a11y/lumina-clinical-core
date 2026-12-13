@@ -4,6 +4,7 @@ Recommended checkpoint: microsoft/trocr-base-handwritten (safetensors).
 Run: python -m dsa.trocr_comparison --model-dir /approved/local/model
 """
 import argparse
+import importlib.util
 import hashlib
 import io
 import json
@@ -58,6 +59,7 @@ def manifest(directory):
 
 class LocalTrOCR:
     def __init__(self,directory):
+        directory=Path(directory).expanduser().resolve()
         self.files=manifest(directory)
         os.environ["HF_HUB_OFFLINE"]="1"
         os.environ["TRANSFORMERS_OFFLINE"]="1"
@@ -121,6 +123,13 @@ def compare(directory=None):
         if engine=="trocr" and directory is None:
             results[engine]={"status":"NOT_RUN","reason":"LOCAL_MODEL_REQUIRED"}
             continue
+        if engine=="trocr":
+            if not (Path(directory).expanduser()/"model.safetensors").is_file():
+                results[engine]={"status":"NOT_RUN","reason":"LOCAL_SAFETENSORS_MISSING"}
+                continue
+            if any(importlib.util.find_spec(x) is None for x in ("torch","transformers")):
+                results[engine]={"status":"NOT_RUN","reason":"LOCAL_DEPENDENCIES_MISSING"}
+                continue
         args=[sys.executable,"-m","dsa.trocr_comparison","--worker",engine]
         if engine=="trocr":args+=["--model-dir",str(directory)]
         try:
