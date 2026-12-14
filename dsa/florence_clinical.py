@@ -12,7 +12,8 @@ from PIL import Image, ImageOps
 from dsa.document_vision_models import OfflineModel, MODELS
 from dsa.multimodal_extraction import MultimodalAdapter
 
-MODEL_ID=MODELS["florence"][0]
+MODEL_ID="florence-2-base-local"
+MODEL_REVISION=MODELS["florence"][1]
 OCR_FIELD="progress.ocr_line"
 MAX_PIXELS=2_000_000
 MAX_BYTES=48*1024*1024
