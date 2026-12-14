@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Lumina — Local handwriting annotation</title>
+<style>
+*{box-sizing:border-box}body{font:16px system-ui,sans-serif;background:#f2f6f6;color:#183138;margin:0}main{max-width:960px;margin:auto;padding:18px}section{background:white;border:1px solid #ccd9d9;border-radius:12px;padding:16px;margin:12px 0}h1{font-size:1.5rem;margin:0}h2{font-size:1.1rem}label{display:block;margin:10px 0}input,select,textarea,button{font:inherit;max-width:100%;padding:8px;border:1px solid #a9baba;border-radius:6px}textarea{width:100%}button{background:#0e706e;color:white;cursor:pointer;margin:4px}button:disabled{opacity:.45;cursor:default}#view{position:relative;touch-action:none;display:none;width:100%;line-height:0}#photo{display:block;width:100%;pointer-events:none}#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#status{white-space:pre-wrap;overflow-wrap:anywhere}li{margin:6px 0;overflow-wrap:anywhere}small{color:#52656b}#references{white-space:pre-wrap;overflow-wrap:anywhere} 
+</style>
+</head>
+<body><main>
+<h1>Lumina — Offline reference annotator</h1>
+<p>Fictional volunteer sheets only. Never select real patient material. Work in a private directory outside Git. Do not consult model output or writer prompts.</p>
+<section>
+<label>Reviewer pseudonym <input id="person" maxlength="64" autocomplete="off"></label>
+<label>Independent role <select id="role"><option value="transcriber_a">Transcriber A</option><option value="transcriber_b">Transcriber B</option><option value="adjudicator">Adjudicator</option></select></label>
+<label>Assigned original normalized PNG (S01-01.png etc.) <input id="file" type="file" accept="image/png"></label>
+<label><input id="consent" type="checkbox"> I confirm fictional-only content and consent for this annotation; I am not a writer.</label>
+<div id="status" role="status">Select the assigned PNG.</div>
+</section>
+<section id="adjudication" hidden>
+<h2>Independent annotations — adjudicator only</h2>
+<label>A JSON <input id="a" type="file" accept=".json,application/json"></label>
+<label>B JSON <input id="b" type="file" accept=".json,application/json"></label>
+<button id="compare" type="button">Validate and display A/B</button>
+<div id="references"></div>
+<label>Resolution note <textarea id="note" maxlength="1000" rows="3"></textarea></label>
+</section>
+<section>
+<h2>Mark each visible line</h2>
+<p>Drag a rectangle around a single line or table cell, then type exactly what is visible. Keep punctuation, decimals, units and unreadable spans. Blank sheets must have zero rows. Coordinates are normalized to the original displayed PNG.</p>
+<div id="view"><img id="photo" alt="Local fictional sheet"><svg id="overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg></div>
+<label>Exact transcription <textarea id="line" rows="2" maxlength="4000"></textarea></label>
+<button id="add" disabled type="button">Add marked line</button><button id="undo" disabled type="button">Remove last line</button>
+<ol id="rows"></ol>
+<button id="export" disabled type="button">Export annotation JSON</button>
+<small>Export only to the private collection directory. Do not commit annotation files.</small>
+</section>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let sample=null,rows=[],pending=null,start=null,url=null,revision=0,refs=null;
+const suffix={transcriber_a:"a",transcriber_b:"b",adjudicator:"adjudicated"};
+const validPerson=s=>/^[A-Za-z0-9_-]{1,64}$/.test(s)&&!/^W(?:0[1-9]|1[0-2])$/.test(s);
+const validBox=b=>Array.isArray(b)&&b.length===4&&b.every(v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=1)&&b[0]<b[2]&&b[1]<b[3];
+const status=s=>$("status").textContent=s;
+const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
+function resetRefs(){refs=null;$("references").textContent="";$("a").value="";$("b").value="";$("note").value="";}
+function draw(){
+  const overlay=$("overlay");overlay.replaceChildren();
+  for(const b of [...rows.map(r=>r.bbox),...(pending?[pending]:[])]){
+    const rect=document.createElementNS("http://www.w3.org/2000/svg","rect");
+    for(const [k,v] of Object.entries({x:b[0]*1000,y:b[1]*1000,width:(b[2]-b[0])*1000,height:(b[3]-b[1])*1000,fill:"none",stroke:"#09a39a","stroke-width":2,"vector-effect":"non-scaling-stroke"}))rect.setAttribute(k,v);
+    overlay.append(rect);
+  }
+  $("rows").replaceChildren();
+  rows.forEach(r=>{const li=document.createElement("li");li.textContent=r.text;$("rows").append(li)});
+  $("add").disabled=!sample||sample.blank||!pending;
+  $("undo").disabled=!rows.length;
+  $("export").disabled=!sample;
+}
+$("file").addEventListener("change",async()=>{
+  const rev=++revision;sample=null;rows=[];pending=null;start=null;resetRefs();$("view").style.display="none";draw();
+  if(url){URL.revokeObjectURL(url);url=null}
+  try{
+    if(!crypto.subtle)throw Error("Web Crypto unavailable. Open in a trusted local browser context.");
+    const f=$("file").files[0];if(!f)throw Error("Select an assigned PNG.");
+    const m=/^(S(?:0[1-9]|1[0-2])-(0[1-6]))\.png$/.exec(f.name);
+    if(!m||f.size>12*1024*1024)throw Error("Invalid assigned filename or image too large.");
+    const bytes=await f.arrayBuffer(),u=new Uint8Array(bytes);
+    if(u.length<33||![137,80,78,71,13,10,26,10].every((v,i)=>u[i]===v))throw Error("Original PNG required.");
+    const dv=new DataView(bytes),w=dv.getUint32(16),h=dv.getUint32(20);
+    if(!w||!h||w*h>24000000)throw Error("Invalid image dimensions.");
+    const sha=await hash(bytes);if(rev!==revision)return;
+    url=URL.createObjectURL(f);$("photo").src=url;await $("photo").decode();
+    if(rev!==revision)return;
+    if($("photo").naturalWidth!==w||$("photo").naturalHeight!==h)throw Error("Normalize image orientation first.");
+    sample={id:m[1],sha,blank:m[2]==="05"};$("view").style.display="block";
+    status(sample.id+" · "+(sample.blank?"blank stratum · zero rows required":"mark visible text")+"\nSHA-256 "+sha);draw();
+  }catch(e){if(rev===revision){sample=null;status(e.message);draw()}}
+});
+$("role").addEventListener("change",()=>{++revision;resetRefs();$("adjudication").hidden=$("role").value!=="adjudicator";});
+for(const id of ["a","b"])$(id).addEventListener("change",()=>{refs=null;$("references").textContent="Validate again after file changes.";});
+function point(e){const b=$("view").getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-b.left)/b.width)),Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))]}
+$("view").addEventListener("pointerdown",e=>{if(!sample||sample.blank||!e.isPrimary)return;start=point(e);pending=null;$("view").setPointerCapture(e.pointerId);draw()});
+$("view").addEventListener("pointermove",e=>{if(!start||!e.isPrimary)return;const p=point(e);pending=[Math.min(start[0],p[0]),Math.min(start[1],p[1]),Math.max(start[0],p[0]),Math.max(start[1],p[1])];draw()});
+$("view").addEventListener("pointerup",()=>{start=null;if(!validBox(pending))pending=null;draw()});
+$("view").addEventListener("pointercancel",()=>{start=null;pending=null;draw()});
+$("add").addEventListener("click",()=>{const t=$("line").value;if(!sample||sample.blank||!validBox(pending)||!t.trim()||rows.length>=200||rows.reduce((s,r)=>s+r.text.length,0)+t.length>6000){status("Valid box and nonempty text required; maximum 200 rows / 6000 characters.");return;}rows.push({text:t,bbox:pending});pending=null;$("line").value="";draw()});
+$("undo").addEventListener("click",()=>{rows.pop();draw()});
+async function loadAnnotation(f,role){
+  if(!f||f.size>4*1024*1024)throw Error("Select both independent annotation files.");
+  const bytes=await f.arrayBuffer(),a=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+  const keys=["version","sample_id","image_sha256","annotator","role","rows","fictional_only"];
+  if(!a||typeof a!=="object"||Object.keys(a).length!==keys.length||!keys.every(k=>Object.hasOwn(a,k))||a.version!==1||a.fictional_only!==true||a.sample_id!==sample.id||a.image_sha256!==sample.sha||a.role!==role||!validPerson(a.annotator)||!Array.isArray(a.rows)||a.rows.length>200||!!a.rows.length===sample.blank||a.rows.some(r=>!r||Object.keys(r).length!==2||typeof r.text!=="string"||!r.text.trim()||r.text.length>4000||!validBox(r.bbox))||a.rows.reduce((s,r)=>s+r.text.length,0)>6000)throw Error("Invalid or mismatched independent annotation.");
+  return {a,sha:await hash(bytes)};
+}
+$("compare").addEventListener("click",async()=>{
+  refs=null;const rev=revision,fA=$("a").files[0],fB=$("b").files[0];
+  try{
+    if(!sample||$("role").value!=="adjudicator")throw Error("Select the assigned image and adjudicator role.");
+    const a=await loadAnnotation(fA,"transcriber_a"),b=await loadAnnotation(fB,"transcriber_b");
+    if(rev!==revision||fA!==$("a").files[0]||fB!==$("b").files[0])throw Error("Selection changed; validate again.");
+    if(a.a.annotator===b.a.annotator)throw Error("Independent reviewer roles required.");
+    refs={a,b};$("references").textContent="A:\n"+a.a.rows.map(r=>r.text+" "+JSON.stringify(r.bbox)).join("\n")+"\n\nB:\n"+b.a.rows.map(r=>r.text+" "+JSON.stringify(r.bbox)).join("\n");
+  }catch(e){$("references").textContent=e.message}
+});
+function rowKey(v){return JSON.stringify(v.map(r=>[r.text,r.bbox]))}
+$("export").addEventListener("click",()=>{
+  try{
+    const role=$("role").value,person=$("person").value;
+    if(!sample||!$("consent").checked||!validPerson(person)||!!rows.length===sample.blank)throw Error("Confirm consent, pseudonym and correct blank/nonblank annotation.");
+    const obj={version:1,sample_id:sample.id,image_sha256:sample.sha,annotator:person,role,fictional_only:true,rows};
+    if(role==="adjudicator"){
+      if(!refs||new Set([person,refs.a.a.annotator,refs.b.a.annotator]).size!==3)throw Error("Validate both independent references with distinct reviewer pseudonyms.");
+      const note=$("note").value;
+      if((rowKey(rows)!==rowKey(refs.a.a.rows)||rowKey(rows)!==rowKey(refs.b.a.rows))&&!note.trim())throw Error("Document disagreement resolution.");
+      Object.assign(obj,{annotation_a_sha256:refs.a.sha,annotation_b_sha256:refs.b.sha,resolution_note:note});
+    }
+    const link=document.createElement("a"),blob=new Blob([JSON.stringify(obj,null,2)+"\n"],{type:"application/json"});
+    link.href=URL.createObjectURL(blob);link.download=sample.id+"."+suffix[role]+".json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+    status("Annotation export requested. Verify downloaded filename and save outside Git.");
+  }catch(e){status(e.message)}
+});
+draw();
+</script></body></html>
