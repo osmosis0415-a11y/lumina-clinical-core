@@ -80,7 +80,7 @@ $("file").addEventListener("change",async()=>{
     status(sample.id+" · "+(sample.blank?"blank stratum · zero rows required":"mark visible text")+"\nSHA-256 "+sha);draw();
   }catch(e){if(rev===revision){sample=null;status(e.message);draw()}}
 });
-$("role").addEventListener("change",()=>{++revision;resetRefs();$("adjudication").hidden=$("role").value!=="adjudicator";});
+$("role").addEventListener("change",()=>{resetRefs();rows=[];pending=null;start=null;$("line").value="";$("consent").checked=false;$("adjudication").hidden=$("role").value!=="adjudicator";draw();});
 for(const id of ["a","b"])$(id).addEventListener("change",()=>{refs=null;$("references").textContent="Validate again after file changes.";});
 function point(e){const b=$("view").getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-b.left)/b.width)),Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))]}
 $("view").addEventListener("pointerdown",e=>{if(!sample||sample.blank||!e.isPrimary)return;start=point(e);pending=null;$("view").setPointerCapture(e.pointerId);draw()});
@@ -101,7 +101,7 @@ $("compare").addEventListener("click",async()=>{
   try{
     if(!sample||$("role").value!=="adjudicator")throw Error("Select the assigned image and adjudicator role.");
     const a=await loadAnnotation(fA,"transcriber_a"),b=await loadAnnotation(fB,"transcriber_b");
-    if(rev!==revision||fA!==$("a").files[0]||fB!==$("b").files[0])throw Error("Selection changed; validate again.");
+    if(rev!==revision||$("role").value!=="adjudicator"||fA!==$("a").files[0]||fB!==$("b").files[0])throw Error("Selection changed; validate again.");
     if(a.a.annotator===b.a.annotator)throw Error("Independent reviewer roles required.");
     refs={a,b};$("references").textContent="A:\n"+a.a.rows.map(r=>r.text+" "+JSON.stringify(r.bbox)).join("\n")+"\n\nB:\n"+b.a.rows.map(r=>r.text+" "+JSON.stringify(r.bbox)).join("\n");
   }catch(e){$("references").textContent=e.message}
