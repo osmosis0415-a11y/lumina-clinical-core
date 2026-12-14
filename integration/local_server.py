@@ -527,16 +527,22 @@ class _LuminaRequestHandler(BaseHTTPRequestHandler):
         if path in {"/frontend", "/frontend/", "/frontend/index.html", "/hub"}:
             self._send_html_file("frontend/index.html")
             return
-        if path == "/frontend/manifest.json":
+        if path in {"/manifest.json", "/frontend/manifest.json"}:
             self._send_static_asset("frontend/manifest.json", "application/manifest+json; charset=utf-8")
             return
-        if path == "/frontend/sw.js":
+        if path in {"/sw.js", "/frontend/sw.js"}:
             self._send_static_asset("frontend/sw.js", "application/javascript; charset=utf-8")
             return
-        if path == "/frontend/icon.svg":
+        if path in {"/icon.svg", "/frontend/icon.svg"}:
             self._send_static_asset("frontend/icon.svg", "image/svg+xml; charset=utf-8")
             return
-        if path in {"/", "/workbench", "/clinical-workbench.html"}:
+        if path in {"/icon-192.png", "/frontend/icon-192.png"}:
+            self._send_static_asset("frontend/icon-192.png", "image/png")
+            return
+        if path in {"/icon-512.png", "/frontend/icon-512.png"}:
+            self._send_static_asset("frontend/icon-512.png", "image/png")
+            return
+        if path in {"/", "/index.html", "/workbench", "/clinical-workbench.html"}:
             self._send_html_file("clinical-workbench.html")
             return
         if path in {"/dashboard", "/benchmark-dashboard.html"}:

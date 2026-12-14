@@ -133,33 +133,45 @@ class DashboardAndWorkbenchUITests(unittest.TestCase):
         self.assertFalse(out["gate"]["clinical_release_allowed"])
 
     def test_mobile_pwa_manifest_service_worker_and_portrait_shell(self):
-        manifest_path = REPO_ROOT / "frontend" / "manifest.json"
-        sw_path = REPO_ROOT / "frontend" / "sw.js"
-        icon_path = REPO_ROOT / "frontend" / "icon.svg"
-        self.assertTrue(manifest_path.is_file(), "frontend/manifest.json missing")
-        self.assertTrue(sw_path.is_file(), "frontend/sw.js missing")
-        self.assertTrue(icon_path.is_file(), "frontend/icon.svg missing")
+        for base in (REPO_ROOT / "frontend", REPO_ROOT / "docs"):
+            manifest_path = base / "manifest.json"
+            sw_path = base / "sw.js"
+            self.assertTrue(manifest_path.is_file(), f"{base.name}/manifest.json missing")
+            self.assertTrue(sw_path.is_file(), f"{base.name}/sw.js missing")
+            for icon_name in ("icon.svg", "icon-192.png", "icon-512.png"):
+                self.assertTrue((base / icon_name).is_file(), f"{base.name}/{icon_name} missing")
 
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(manifest.get("display"), "standalone")
-        self.assertEqual(manifest.get("orientation"), "portrait-primary")
-        self.assertEqual(manifest.get("start_url"), "../clinical-workbench.html")
-        self.assertTrue(any(ic.get("src") == "./icon.svg" for ic in manifest.get("icons", [])))
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest.get("display"), "standalone")
+            self.assertEqual(manifest.get("orientation"), "portrait-primary")
+            self.assertEqual(manifest.get("start_url"), "./")
+            self.assertEqual(manifest.get("scope"), "./")
+            icon_srcs = {ic.get("src") for ic in manifest.get("icons", [])}
+            self.assertTrue({"./icon-192.png", "./icon-512.png", "./icon.svg"}.issubset(icon_srcs))
 
-        sw_src = sw_path.read_text(encoding="utf-8")
-        self.assertIn("/api/", sw_src, "Service worker must explicitly bypass /api/ routes")
-        self.assertIn("url.origin !== self.location.origin", sw_src, "Service worker must ignore cross-origin requests")
-        self.assertNotIn("localStorage", sw_src)
-        self.assertNotIn("sessionStorage", sw_src)
+            sw_src = sw_path.read_text(encoding="utf-8")
+            self.assertIn("/api/", sw_src, "Service worker must explicitly bypass /api/ routes")
+            self.assertIn("url.origin !== self.location.origin", sw_src, "Service worker must ignore cross-origin requests")
+            self.assertNotIn("localStorage", sw_src)
+            self.assertNotIn("sessionStorage", sw_src)
+
+        self.assertTrue((REPO_ROOT / "docs" / ".nojekyll").is_file(), "docs/.nojekyll missing")
+        self.assertTrue((REPO_ROOT / "docs" / "index.html").is_file(), "docs/index.html missing")
+        self.assertEqual(
+            (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8"),
+            (REPO_ROOT / "clinical-workbench.html").read_text(encoding="utf-8"),
+            "docs/index.html must stay in sync with clinical-workbench.html",
+        )
 
         wb_html = (REPO_ROOT / "clinical-workbench.html").read_text(encoding="utf-8")
         for marker in (
-            'rel="manifest" href="./frontend/manifest.json"',
+            'rel="manifest" href="./manifest.json"',
             "viewport-fit=cover",
             "env(safe-area-inset-bottom",
             "bottom-nav",
             'capture="environment"',
-            "./frontend/sw.js",
+            "./sw.js",
+            "beforeinstallprompt",
         ):
             self.assertIn(marker, wb_html, f"Mobile PWA marker {marker!r} missing in clinical-workbench.html")
 

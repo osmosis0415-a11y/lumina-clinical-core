@@ -1,24 +1,30 @@
 /* Lumina Clinical App-Shell-Only Service Worker (BUILD stage)
  *
  * Security invariants (docs/PWA-AI-REQUIREMENTS.md):
- * - Caches ONLY static application shell assets (HTML, manifest, SVG icon).
+ * - Root-scoped to the published PWA origin path (./) so installability covers start_url.
+ * - Caches ONLY static application shell assets (HTML, manifest, icons).
  * - NEVER caches /api/ responses, auth tokens, captured images, drafts, or clinical data.
  * - Strictly ignores non-GET and cross-origin requests.
  */
 "use strict";
 
-const CACHE_NAME = "lumina-app-shell-v1";
+const CACHE_NAME = "lumina-app-shell-v2";
 const APP_SHELL_ASSETS = [
-  "../clinical-workbench.html",
-  "../benchmark-dashboard.html",
+  "./",
   "./index.html",
+  "./clinical-workbench.html",
+  "./benchmark-dashboard.html",
   "./manifest.json",
-  "./icon.svg"
+  "./icon.svg",
+  "./icon-192.png",
+  "./icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(APP_SHELL_ASSETS.map((asset) => cache.add(asset)))
+    )
   );
   self.skipWaiting();
 });
@@ -42,12 +48,14 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.includes("/api/")) return;
 
   const isAppShell =
+    url.pathname.endsWith("/") ||
+    url.pathname.endsWith("/index.html") ||
     url.pathname.endsWith("/clinical-workbench.html") ||
     url.pathname.endsWith("/benchmark-dashboard.html") ||
-    url.pathname.endsWith("/frontend/index.html") ||
-    url.pathname.endsWith("/frontend/") ||
-    url.pathname.endsWith("/frontend/manifest.json") ||
-    url.pathname.endsWith("/frontend/icon.svg");
+    url.pathname.endsWith("/manifest.json") ||
+    url.pathname.endsWith("/icon.svg") ||
+    url.pathname.endsWith("/icon-192.png") ||
+    url.pathname.endsWith("/icon-512.png");
 
   if (!isAppShell) return;
 

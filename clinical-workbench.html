@@ -8,9 +8,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Lumina Clinical">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https:; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'">
-<link rel="manifest" href="./frontend/manifest.json">
-<link rel="icon" href="./frontend/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="./frontend/icon.svg">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <title>Lumina Clinical — Mobile Resident Workbench</title>
 <style>
 :root{
@@ -298,6 +298,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
         </div>
       </div>
       <div class="topbar-right">
+        <button id="install-pwa-btn" type="button" class="primary sm" hidden>Install App</button>
         <span id="conn-badge" class="badge badge-warn">Offline</span>
         <button id="mobile-theme-btn" type="button" class="icon-btn mobile-only" aria-label="Toggle dark mode">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -554,10 +555,30 @@ button:disabled{opacity:.5;cursor:not-allowed}
   const $ = (id) => document.getElementById(id);
   const htmlEl = document.documentElement;
 
-  // Register app-shell-only Service Worker (never caches /api/ or clinical records)
+  // Register root-scoped app-shell-only Service Worker (never caches /api/ or clinical records)
   if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")) {
-    navigator.serviceWorker.register("./frontend/sw.js").catch(() => {});
+    navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
   }
+
+  let deferredInstallPrompt = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const btn = $("install-pwa-btn");
+    if (btn) btn.hidden = false;
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    const btn = $("install-pwa-btn");
+    if (btn) btn.hidden = true;
+  });
+  $("install-pwa-btn").addEventListener("click", async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try { await deferredInstallPrompt.userChoice; } catch {}
+    deferredInstallPrompt = null;
+    $("install-pwa-btn").hidden = true;
+  });
 
   function applyTheme(isDark) {
     htmlEl.classList.toggle("dark", isDark);

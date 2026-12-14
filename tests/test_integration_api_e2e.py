@@ -97,8 +97,13 @@ class LiveApiIntegrationTests(unittest.TestCase):
                 body = resp.read().decode("utf-8")
                 self.assertIn("Lumina Clinical", body)
 
-        # Mobile PWA static assets served cleanly with correct content types
+        # Mobile PWA static assets served cleanly at root scope and /frontend/ with correct content types
         for route, expected_ct in (
+            ("/manifest.json", "application/manifest+json"),
+            ("/sw.js", "application/javascript"),
+            ("/icon.svg", "image/svg+xml"),
+            ("/icon-192.png", "image/png"),
+            ("/icon-512.png", "image/png"),
             ("/frontend/manifest.json", "application/manifest+json"),
             ("/frontend/sw.js", "application/javascript"),
             ("/frontend/icon.svg", "image/svg+xml"),
