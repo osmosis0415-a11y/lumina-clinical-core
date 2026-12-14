@@ -14,14 +14,14 @@ def verify_readback(value,assertion,readback,*,ambiguous=False):
     Readback is human input, not extracted automatically from OCR. No unit conversion.
     """
     if assertion=="uncertain":
-        if isinstance(value,dict) and "value" in value:
+        if isinstance(value,dict) and ("value" in value or "unit" in value):
             raise ValueError("UNCERTAIN_NUMERIC_REQUIRES_UNSTRUCTURED_VALUE")
         return
     structured=isinstance(value,dict) and ("value" in value or "unit" in value)
     if not structured and not ambiguous:return
     if not isinstance(readback,str) or not readback.strip() or len(readback)>4000:
         raise ValueError("EXPLICIT_NUMERIC_READBACK_REQUIRED")
-    if AMBIGUOUS.search(readback):raise ValueError("AMBIGUOUS_NUMERIC_READBACK")
+    if AMBIGUOUS.search(readback) or any(c.isdecimal() and not c.isascii() for c in readback):raise ValueError("AMBIGUOUS_NUMERIC_READBACK")
     if not structured:
         if not isinstance(value,str) or value!=readback:
             raise ValueError("READBACK_VALUE_MISMATCH")
@@ -32,7 +32,8 @@ def verify_readback(value,assertion,readback,*,ambiguous=False):
     if not m or m.group(2)!=value["unit"]:
         raise ValueError("READBACK_UNIT_OR_FORMAT_MISMATCH")
     try:
-        if Decimal(m.group(1))!=Decimal(str(value["value"])):
+        chosen=Decimal(str(value["value"]))
+        if not chosen.is_finite() or Decimal(m.group(1))!=chosen:
             raise ValueError("READBACK_VALUE_MISMATCH")
     except InvalidOperation as exc:
         raise ValueError("INVALID_NUMERIC_VALUE") from exc
