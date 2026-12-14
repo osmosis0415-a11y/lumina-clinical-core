@@ -1,4 +1,3 @@
-from dsa.numeric_integrity import verify_readback
 """Server-side encounter record: the only path to drafting and approval.
 
 Holds verified facts, a correction history and immutable document versions for
@@ -23,6 +22,8 @@ from dsa.evidence_ledger import Fact
 from dsa.fact_intake import promote
 from dsa.vision_adapter import ingest
 from dsa.source_review import review_source as _review_source
+from dsa.florence_clinical import OCR_FIELD
+from dsa.numeric_integrity import verify_readback
 
 
 def _now():
@@ -71,6 +72,8 @@ class EncounterStore:
             raise PermissionError("QUARANTINED_SOURCE: " + ", ".join(report["document_reasons"])[:200])
         if index not in {e["index"] for e in report["accepted"]}:
             raise PermissionError("QUARANTINED_CANDIDATE")
+        if extraction["candidates"][index]["field"] == OCR_FIELD:
+            raise PermissionError("PREPARED_SOURCE_OCR_REVIEW_REQUIRED")
         fact = promote(extraction, index, fact_id=fact_id, confirmed_encounter=self.record.encounter,
                        verified_by=principal.user_id, page=page, field=field, value=value,
                        clinical_date=clinical_date, assertion=assertion, institution=self.record.institution,
