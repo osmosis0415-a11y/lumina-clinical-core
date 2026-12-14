@@ -70,7 +70,8 @@ class RecordedDischargeReplayTests(unittest.TestCase):
                     metrics.append({"metrics":evaluate(doc["reference"],row["predictions"],localization_supported=True)})
                     numeric+=spatial_numeric_errors(doc["reference"],row["predictions"])["error_count"]
                 m=aggregate(metrics)
-                self.assertEqual(m["exact_rows"],expected[days][0]);self.assertEqual(numeric,expected[days][2])
+                self.assertEqual(m["exact_rows"],expected[days][0]);self.assertEqual(m["grounded_exact_rows"],expected[days][0])
+                self.assertEqual(numeric,expected[days][2])
                 result=extract_case(user,record,registry,sources)
                 self.assertFalse(result["promotion_allowed"]);self.assertEqual(result["review"]["status"],"REVIEW_REQUIRED")
                 self.assertFalse(store.facts(user))
