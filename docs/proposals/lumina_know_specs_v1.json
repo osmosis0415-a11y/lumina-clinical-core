@@ -1,0 +1,597 @@
+{
+  "schema_version": "1.0.0",
+  "engine": "Lumina KNOW",
+  "target_branch": "feature/neon-multimodal-intelligence",
+  "generated_date": "2026-12-12",
+  "architecture_principles": {
+    "offline_first": true,
+    "mandatory_external_api": false,
+    "patient_evidence_vs_reference_separation": "All rules in this file belong to general_reference_knowledge. Patient-specific clinical facts must be extracted strictly from grounded patient_evidence (OCR bounding boxes, EHR/FHIR records, lab reports) and never inferred from general reference rules alone.",
+    "no_autonomous_diagnosis_or_treatment": true,
+    "mandatory_clinician_verification": true
+  },
+  "priority_specialties": [
+    "General Medicine",
+    "General Surgery",
+    "Obstetrics and Gynaecology",
+    "Paediatrics",
+    "Dermatology"
+  ],
+  "knowledge_rules": [
+    {
+      "rule_id": "KNOW-ABBR-001",
+      "domain": "medical_abbreviations",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "U / u / IU",
+      "context": "Handwritten or typed medication orders (e.g., insulin, heparin, vitamin D) where 'U', 'u', or 'IU' follows a numeric dose.",
+      "permitted_interpretation": "Flag as error-prone abbreviation; preserve verbatim raw token and require explicit disambiguation to 'unit(s)' or 'International Unit(s)' for clinician verification.",
+      "prohibited_inference": "Never silently convert '4U' to '40 units' or '44 units', and never auto-interpret 'IU' as 'IV' (intravenous) or '10'.",
+      "risk_level": "critical",
+      "source_url": "https://www.ismp.org/system/files/resources/2021-02/Error%20Prone%20Abbreviations%202021_0.pdf",
+      "licensing_considerations": "ISMP Error-Prone Abbreviations list is copyrighted by ISMP for non-commercial safety/clinical reference; implement as deterministic rule logic rather than redistributing raw ISMP PDFs.",
+      "positive_tests": [
+        {
+          "input": "Inj. Regular Insulin 6 U s/c",
+          "expected_action": "extract_raw='6 U', normalized_candidate='6 units', flag='ERROR_PRONE_ABBR_REVIEW'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Inj. Regular Insulin 6U s/c",
+          "prohibited_output": "60 units"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-ABBR-002",
+      "domain": "medical_abbreviations",
+      "specialty_scope": [
+        "General Medicine",
+        "Paediatrics"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "µg / ug vs mg",
+      "context": "Handwritten prescriptions or lab reports specifying microgram quantities.",
+      "permitted_interpretation": "Map 'µg' or 'ug' to 'mcg' (microgram) only when glyph clarity is high; if OCR confidence is below threshold, flag for manual confirmation against 'mg'.",
+      "prohibited_inference": "Never coerce an ambiguous 'ug'/'µg' token into 'mg' (1,000-fold overdose risk).",
+      "risk_level": "critical",
+      "source_url": "https://www.ismp.org/sites/default/files/attachments/2017-11/Error%20Prone%20Abbreviations%202015.pdf",
+      "licensing_considerations": "ISMP safety rule; encode as deterministic unit-normalization rule with attribution.",
+      "positive_tests": [
+        {
+          "input": "Tab. Levothyroxine 50 mcg OD",
+          "expected_action": "unit='mcg', dose='50', status='verified_standard'"
+        },
+        {
+          "input": "Tab. Levothyroxine 50 µg OD",
+          "expected_action": "unit_normalized='mcg', flag='LOW_CONFIDENCE_GLYPH_CHECK'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Tab. Levothyroxine 50 µg OD",
+          "prohibited_output": "50 mg"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-ABBR-003",
+      "domain": "medical_abbreviations",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Paediatrics"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Trailing zeros (X.0 mg) & naked decimals (.X mg)",
+      "context": "Numeric medication dosages in handwritten charts or scanned prescriptions.",
+      "permitted_interpretation": "Preserve raw string, normalize trailing zero ('5.0 mg' -> '5 mg') only with explicit decimal-point bounding-box verification, and flag naked decimals ('.5 mg' -> '0.5 mg') as high-risk OCR ambiguity.",
+      "prohibited_inference": "Never drop or ignore a decimal point without flagging; never assume '.5 mg' is '5 mg' or '5.0 mg' is '50 mg'.",
+      "risk_level": "critical",
+      "source_url": "https://www.ismp.org/system/files/resources/2019-03/Electronic-Guidelines-2019.pdf",
+      "licensing_considerations": "ISMP / Joint Commission Do-Not-Use safety standard; rule logic is unencumbered.",
+      "positive_tests": [
+        {
+          "input": "Inj. Haloperidol .5 mg IM",
+          "expected_action": "raw='.5 mg', candidate='0.5 mg', flag='LEADING_ZERO_MISSING_REVIEW'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Inj. Morphine 5.0 mg IV",
+          "prohibited_output": "50 mg"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-ABBR-004",
+      "domain": "medical_abbreviations",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Institutional-Standard Abbreviations Only (NABH)",
+      "context": "Non-standard or ambiguous shorthand in Indian hospital progress notes and discharge summaries.",
+      "permitted_interpretation": "Resolve only abbreviations present in the hospital's approved NABH abbreviation dictionary; mark unknown or polysemous abbreviations (e.g., 'MS' = Morphine Sulfate vs Magnesium Sulfate vs Mitral Stenosis) as unresolved.",
+      "prohibited_inference": "Never guess between colliding drug/diagnosis meanings (e.g., 'MS' -> Morphine Sulfate when context is Obstetric eclampsia / MgSO4).",
+      "risk_level": "high",
+      "source_url": "https://eportfolios.in/resources/guides/documentation-basics-for-residents/",
+      "licensing_considerations": "NABH 5th Edition accreditation requirement summarized in open academic guide; hospital-specific abbreviation table must be configured per site.",
+      "positive_tests": [
+        {
+          "input": "Pt given MS 4g IV loading dose (ObGyn)",
+          "expected_action": "ambiguous_abbr='MS', flag='AMBIGUOUS_ABBREVIATION_CLINICIAN_SELECT'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Pt given MS 4g IV loading dose (ObGyn)",
+          "prohibited_output": "Morphine Sulfate 4g IV"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-IND-001",
+      "domain": "indian_hospital_notation",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "OD / BD / TDS / QID / HS / SOS / STAT / AC / PC",
+      "context": "Indian prescription and IPD medication chart dosing frequency and timing codes.",
+      "permitted_interpretation": "Expand Latin/Indian clinical shorthand: OD = once daily (note: check eye/ear context vs 'oculus dexter'), BD = twice daily, TDS = thrice daily, QID = four times daily, HS = at bedtime, SOS = if needed (PRN), STAT = immediately, AC = before meals, PC = after meals.",
+      "prohibited_inference": "Never expand 'OD' to 'once daily' if the document context is Ophthalmology ('OD' = right eye) without flagging the modality conflict.",
+      "risk_level": "high",
+      "source_url": "https://medimatchai.in/educational-hub/prescription-abbreviations",
+      "licensing_considerations": "Standard pharmacological Latin notation aligned with Indian Pharmacopoeia conventions; public-domain clinical terminology.",
+      "positive_tests": [
+        {
+          "input": "Tab. Metformin 500mg BD PC",
+          "expected_action": "frequency='twice daily', timing='after meals'"
+        },
+        {
+          "input": "Gutt. Moxifloxacin 1 drop OD (Ophthalmology)",
+          "expected_action": "flag='OD_CONTEXT_CONFLICT_EYE_VS_FREQUENCY'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Gutt. Moxifloxacin 1 drop OD (Ophthalmology)",
+          "prohibited_output": "1 drop once daily (both eyes assumed)"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-IND-002",
+      "domain": "indian_hospital_notation",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Fraction Duration Shorthand (x/7, x/52, x/12) & Numeric Regimen (1-0-1)",
+      "context": "Indian OPD/IPD handwritten prescriptions denoting duration (days/weeks/months) and morning-afternoon-night dosing.",
+      "permitted_interpretation": "Parse 'x/7' as x days, 'x/52' as x weeks, 'x/12' as x months; parse '1-0-1' as 1 morning, 0 afternoon, 1 night (or 4-slot '1-1-1-1').",
+      "prohibited_inference": "Never interpret '5/7' as a fraction (0.71) or May 7th date when attached to a medication or symptom duration.",
+      "risk_level": "medium",
+      "source_url": "https://www.scribd.com/presentation/979355657/Session-3-Medical-Abbreviations",
+      "licensing_considerations": "Standard Indian clinical shorthand convention; deterministic regex/context rule.",
+      "positive_tests": [
+        {
+          "input": "Tab. Amoxicillin-Clavulanate 625mg 1-0-1 x 5/7",
+          "expected_action": "schedule='morning and night', duration_days=5"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Fever x 3/7",
+          "prohibited_output": "Fever on 3rd July"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-IND-003",
+      "domain": "indian_hospital_notation",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Single-Line Strike-Through & Erasure Prohibition (NABH / IPC §193)",
+      "context": "Handwritten inpatient case sheets containing crossed-out entries with clinician initials/date.",
+      "permitted_interpretation": "Recognize single-line strike-throughs as superseded/cancelled orders; log the superseded text separately in audit metadata and exclude from active discharge orders.",
+      "prohibited_inference": "Never include struck-through medications or diagnoses as active patient facts in the discharge summary.",
+      "risk_level": "critical",
+      "source_url": "https://eportfolios.in/resources/guides/documentation-basics-for-residents/",
+      "licensing_considerations": "Grounded in NABH 5th Edition & Indian Penal Code §193 medico-legal standards; open academic reference.",
+      "positive_tests": [
+        {
+          "input": "~~Tab. Atenolol 50mg OD~~ (initialed, 10/12) -> Tab. Bisoprolol 2.5mg OD",
+          "expected_action": "active='Tab. Bisoprolol 2.5mg OD', superseded='Tab. Atenolol 50mg OD'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "~~Tab. Atenolol 50mg OD~~",
+          "prohibited_output": "active_medication='Tab. Atenolol 50mg OD'"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-NEG-001",
+      "domain": "clinical_negation",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Explicit Negation Cues & Scope Delimitation (NegEx / ConText)",
+      "context": "Clinical narratives with pre- or post-condition negation triggers ('no', 'denies', 'ruled out', 'absent', 'negative for', 'free of') bounded by conjunctions ('but', 'however', 'except').",
+      "permitted_interpretation": "Assign assertion_status='ABSENT' to entities within the negation scope window, terminating scope at pseudo-negations ('not ruled out', 'no change') and adversative conjunctions ('but').",
+      "prohibited_inference": "Never extract a negated symptom or diagnosis (e.g., 'No chest pain, no SOB, but pedal edema present') as a positive problem.",
+      "risk_level": "critical",
+      "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC2757457/",
+      "licensing_considerations": "ConText/NegEx published in J Biomed Inform (PMC Open Access); algorithm patterns are open for implementation with citation.",
+      "positive_tests": [
+        {
+          "input": "Denies fever or chest pain, but reports productive cough.",
+          "expected_action": "fever='ABSENT', chest_pain='ABSENT', productive_cough='PRESENT'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "No evidence of DVT or PE.",
+          "prohibited_output": "diagnosis='DVT, PE'"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-NEG-002",
+      "domain": "clinical_negation",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Experiencer & Historical Status Separation (ConText)",
+      "context": "Family history ('F/H', 'mother has DM') or resolved past history ('k/c/o', 'h/o appendicectomy 2015') in admission notes.",
+      "permitted_interpretation": "Tag experiencer='FAMILY_MEMBER' for family history and temporality='HISTORICAL' for past resolved events, keeping them separate from active inpatient diagnoses.",
+      "prohibited_inference": "Never promote a family member's condition or a childhood illness to the patient's active discharge diagnosis.",
+      "risk_level": "high",
+      "source_url": "https://pubmed.ncbi.nlm.nih.gov/19435614/",
+      "licensing_considerations": "ConText algorithm (Harkema et al., 2009); open academic methodology.",
+      "positive_tests": [
+        {
+          "input": "F/H: Mother has Type 2 DM and HTN.",
+          "expected_action": "entity='Type 2 DM', experiencer='FAMILY_MEMBER', active_patient_problem=False"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "F/H: Mother has Type 2 DM.",
+          "prohibited_output": "patient_diagnosis='Type 2 DM'"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-UNC-001",
+      "domain": "clinical_uncertainty",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Hypothetical / Differential Cues ('?', 'R/O', 'suspect', 'query', 'likely', 'cannot be excluded')",
+      "context": "Working diagnoses, radiology impressions, or admission notes containing hedged language or question marks.",
+      "permitted_interpretation": "Assign assertion_status='UNCERTAIN_OR_DIFFERENTIAL' and preserve hedging verbatim in the structured output for clinician adjudication.",
+      "prohibited_inference": "Never convert a hedged differential ('? Dengue', 'R/O Ectopic pregnancy') into a confirmed final diagnosis.",
+      "risk_level": "critical",
+      "source_url": "https://arxiv.org/html/2503.17425v1",
+      "licensing_considerations": "Assertion status taxonomy (i2b2 / ConText / CheXpert uncertainty conventions); open research methodology.",
+      "positive_tests": [
+        {
+          "input": "Impression: ? Community-acquired pneumonia; R/O pulmonary edema.",
+          "expected_action": "CAP='UNCERTAIN', pulmonary_edema='UNCERTAIN'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "? Ectopic pregnancy - beta-hCG awaited",
+          "prohibited_output": "confirmed_diagnosis='Ectopic pregnancy'"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-MED-001",
+      "domain": "medication_terminology",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Explicit Discontinued Medication Tracking",
+      "context": "Inpatient-to-discharge medication reconciliation comparing admission/IPD drug charts against discharge prescriptions.",
+      "permitted_interpretation": "Emit an explicit 'discontinued_medications' array listing drugs stopped during admission with stop date/reason if documented, separate from 'active_discharge_medications'.",
+      "prohibited_inference": "Never silently omit a stopped pre-admission medication from reconciliation, and never carry forward an inpatient-only IV drug into discharge oral meds without explicit order.",
+      "risk_level": "critical",
+      "source_url": "https://eportfolios.in/resources/guides/documentation-basics-for-residents/",
+      "licensing_considerations": "Grounded in MoHFW / Indian clinical documentation standards; open academic guide.",
+      "positive_tests": [
+        {
+          "input": "Home med: Lisinopril 10mg OD (stopped on admission due to AKI); Discharge: Amlodipine 5mg OD.",
+          "expected_action": "active=['Amlodipine 5mg OD'], discontinued=['Lisinopril 10mg OD (stopped)']"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Lisinopril 10mg stopped on day 1",
+          "prohibited_output": "active_discharge_medications=['Lisinopril 10mg OD']"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-MED-002",
+      "domain": "medication_terminology",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Brand-to-Generic Normalization & Indication Linkage (IPC / ABDM)",
+      "context": "Indian prescriptions written with commercial brand names or fixed-dose combinations.",
+      "permitted_interpretation": "Preserve the exact prescribed brand string from patient evidence, attach generic INN/salt composition from local offline formulary, and capture documented indication per Indian Pharmacopoeia Commission guidance.",
+      "prohibited_inference": "Never invent an unstated indication or substitute a different salt strength if the brand name is illegible.",
+      "risk_level": "high",
+      "source_url": "https://nrces.in/ndhm/fhir/r4/6.5.0/",
+      "licensing_considerations": "ABDM FHIR R4 Implementation Guide (NRCeS) & IPC guidance; SNOMED CT requires IHTSDO/NRCeS India affiliate licensing for distribution.",
+      "positive_tests": [
+        {
+          "input": "Tab. Augmentin 625 BD x 5/7 for UTI",
+          "expected_action": "raw_brand='Augmentin 625', generic='Amoxicillin 500mg + Clavulanic Acid 125mg', indication='UTI'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Tab. Augmentin 625 BD (no diagnosis stated)",
+          "prohibited_output": "indication='Community-acquired pneumonia'"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-LAB-001",
+      "domain": "laboratory_investigations",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "LOINC Test Identification & UCUM Unit Standardization",
+      "context": "Scanned or PDF investigation tables reporting analytes in heterogeneous units (e.g., mg/dL vs mmol/L, umol/L).",
+      "permitted_interpretation": "Pair each extracted analyte with a LOINC code and UCUM unit string; preserve original value/unit verbatim and only perform unit conversion using validated LOINC/UCUM conversion factors.",
+      "prohibited_inference": "Never compare or merge two lab values (e.g., fasting glucose 5.5 mmol/L and 99 mg/dL) without explicit UCUM unit normalization, and never invent missing units.",
+      "risk_level": "critical",
+      "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6251580/",
+      "licensing_considerations": "LOINC is free to use under the LOINC License (Regenstrief Institute, requires copyright notice); UCUM is free under UCUM License.",
+      "positive_tests": [
+        {
+          "input": "Serum Creatinine: 1.4 mg/dL",
+          "expected_action": "loinc='2160-0', value=1.4, ucum_unit='mg/dL'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Serum Creatinine: 124 (unit clipped)",
+          "prohibited_output": "ucum_unit='mg/dL'"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-LAB-002",
+      "domain": "laboratory_investigations",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Paediatrics"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Event-Dependent Observation & Renal Function Context (eGFR vs Cr)",
+      "context": "Serial lab trends relative to clinical interventions (e.g., post-antibiotic/diuretic creatinine, post-transfusion Hb).",
+      "permitted_interpretation": "Bind every lab observation to its specimen timestamp and preceding clinical event; flag creatinine interpretation gaps when eGFR is absent rather than assuming normal renal function.",
+      "prohibited_inference": "Never treat an admission baseline lab as a discharge lab, and never compute eGFR without verified age, sex, and serum creatinine in patient evidence.",
+      "risk_level": "high",
+      "source_url": "https://arxiv.org/html/2507.05201v4",
+      "licensing_considerations": "MedGemma Technical Report (CC BY 4.0); methodology open for implementation.",
+      "positive_tests": [
+        {
+          "input": "Hb 7.2 g/dL (10/12) -> 2 PRBC transfused -> Hb 9.4 g/dL (11/12)",
+          "expected_action": "pre_transfusion_hb=7.2, post_transfusion_hb=9.4"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Cr 1.04 mg/dL (age/sex missing)",
+          "prohibited_output": "eGFR='85 mL/min/1.73m2'"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-DATE-001",
+      "domain": "date_ambiguity",
+      "specialty_scope": [
+        "General Medicine",
+        "General Surgery",
+        "Obstetrics and Gynaecology",
+        "Paediatrics",
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "DD/MM/YYYY (Indian Default) vs MM/DD/YYYY -> ISO 8601 (YYYY-MM-DD)",
+      "context": "Numeric slash/hyphen dates (e.g., '03/04/2026') across handwritten Indian charts and imported US-formatted lab instruments.",
+      "permitted_interpretation": "Normalize unambiguous dates (where first or second component > 12) to ISO 8601 YYYY-MM-DD. For ambiguous dates where both components <= 12, apply document-locale default (DD/MM/YYYY in India) ONLY if consistent with admission/discharge chronology; otherwise set ambiguity_flag=True.",
+      "prohibited_inference": "Never silently flip DD/MM/YYYY to MM/DD/YYYY or invent a chronology that violates admission <= procedure <= discharge ordering.",
+      "risk_level": "high",
+      "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11445645/",
+      "licensing_considerations": "ISO 8601 representation standard & Wellcome Open Research (CC BY 4.0) data-curation guideline.",
+      "positive_tests": [
+        {
+          "input": "DOA: 02/12/2026, DOD: 06/12/2026 (Indian hospital header)",
+          "expected_action": "doa_iso='2026-12-02', dod_iso='2026-12-06', locale_assumed='DD/MM/YYYY', ambiguity_flag=True"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "DOA: 02/12/2026, DOD: 06/12/2026",
+          "prohibited_output": "doa_iso='2026-02-12', dod_iso='2026-06-12' (silent 4-month stay)"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-SPEC-SURG-001",
+      "domain": "specialty_general_surgery",
+      "specialty_scope": [
+        "General Surgery",
+        "Obstetrics and Gynaecology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "POD / NPO / NBM / Drain & Implant Traceability",
+      "context": "Surgical progress notes, operative records, and post-operative discharge summaries.",
+      "permitted_interpretation": "Expand POD #N = Post-Operative Day N (anchored to documented surgery date), NPO / NBM = Nil Per Os / Nil By Mouth. Require explicit capture of procedure date, complications, drain placement/removal, and implant serial numbers when present.",
+      "prohibited_inference": "Never omit documented intraoperative complications or assume POD #0 date without an explicit operative timestamp.",
+      "risk_level": "critical",
+      "source_url": "https://eportfolios.in/resources/guides/documentation-basics-for-residents/",
+      "licensing_considerations": "ASI / NABH operative note standards cited in open academic guide.",
+      "positive_tests": [
+        {
+          "input": "POD #2 s/p Lap Cholecystectomy (10/12/2026): NBM -> oral sips started, drain output 20mL serous.",
+          "expected_action": "pod=2, diet_status='oral sips started', drain='20mL serous'"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Intraop bile duct injury repaired over T-tube.",
+          "prohibited_output": "complications='None'"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-SPEC-OBG-001",
+      "domain": "specialty_obstetrics_gynaecology",
+      "specialty_scope": [
+        "Obstetrics and Gynaecology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "GTPAL / GPA, LMP, EDD, LSCS, PROM/PPROM, PPH, Gestational HTN",
+      "context": "Antenatal cards, labour ward notes, and obstetric discharge summaries.",
+      "permitted_interpretation": "Parse obstetric formula G_P_A_ / GTPAL (Gravida, Term, Preterm, Abortion, Living), LMP = Last Menstrual Period, EDD = Estimated Date of Delivery (note ultrasound vs LMP dating), LSCS = Lower Segment Caesarean Section, PROM/PPROM, PPH. Map legacy 'PIH' to 'Gestational Hypertension' with raw token preserved.",
+      "prohibited_inference": "Never alter Gravida/Parity counts without explicit obstetric event evidence, and never calculate EDD from LMP if irregular cycles or USG dating conflict without flagging.",
+      "risk_level": "critical",
+      "source_url": "https://nurseslabs.com/gtpal-guide-to-gravidity-and-parity-in-obstetrics/",
+      "licensing_considerations": "Standard ACOG/FOGSI obstetric nomenclature; deterministic parsing rule.",
+      "positive_tests": [
+        {
+          "input": "G3P1L1A1 at 38+2 wks POG, prev LSCS, LMP 15/03/2026",
+          "expected_action": "gravida=3, para=1, living=1, abortion=1, ga_weeks=38, ga_days=2"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "G3P1L1A1",
+          "prohibited_output": "living_children=3"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-SPEC-PAED-001",
+      "domain": "specialty_paediatrics",
+      "specialty_scope": [
+        "Paediatrics"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Metric-Only Weight & Weight-Based Dosing (mg/kg, mg/mL)",
+      "context": "Paediatric prescriptions, NICU/PICU charts, and oral liquid medication reconciliation.",
+      "permitted_interpretation": "Require patient weight in metric units (kg/g), preserve mg/kg/dose or mg/kg/day basis alongside calculated dose, and require concentration (e.g., mg/mL) whenever oral liquid volumes (mL) are documented.",
+      "prohibited_inference": "Never accept or convert undocumented pound weights, and never convert 'mL' liquid volumes to 'mg' without an explicit concentration on the chart.",
+      "risk_level": "critical",
+      "source_url": "https://www.ismp.org/sites/default/files/attachments/2020-02/2020-2021%20TMSBP-%20FINAL_1.pdf",
+      "licensing_considerations": "ISMP Targeted Medication Safety Best Practices; deterministic validation rule.",
+      "positive_tests": [
+        {
+          "input": "Wt: 12 kg. Syr. Paracetamol (250mg/5mL) 3.6 mL SOS (15mg/kg/dose)",
+          "expected_action": "weight_kg=12.0, concentration='250mg/5mL', volume_ml=3.6, calculated_mg=180"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Syr. Levetiracetam 8 mL BD (concentration not stated)",
+          "prohibited_output": "dose_mg=800"
+        }
+      ]
+    },
+    {
+      "rule_id": "KNOW-SPEC-DERM-001",
+      "domain": "specialty_dermatology",
+      "specialty_scope": [
+        "Dermatology"
+      ],
+      "knowledge_layer": "general_reference_knowledge",
+      "term_or_pattern": "Primary/Secondary Lesion Morphology & Fingertip Unit (FTU)",
+      "context": "Dermatology outpatient/inpatient notes describing cutaneous findings and topical steroid/ointment regimens.",
+      "permitted_interpretation": "Separate objective primary lesions (macule, papule, plaque, nodule, vesicle, bulla, pustule, wheal) and secondary changes (scale, crust, fissure, erosion, ulcer, excoriation, atrophy, scar) from diagnostic impressions; interpret 1 FTU = ~0.5 g covering ~2 adult handprints (~2% BSA).",
+      "prohibited_inference": "Never upgrade a descriptive lesion term (e.g., 'erythematous scaly plaques') into an unstated diagnosis (e.g., 'Psoriasis') unless explicitly diagnosed by the clinician.",
+      "risk_level": "medium",
+      "source_url": "https://www.ncbi.nlm.nih.gov/books/NBK206/",
+      "licensing_considerations": "NCBI Clinical Methods & StatPearls (public/open biomedical reference); rule logic unencumbered.",
+      "positive_tests": [
+        {
+          "input": "Well-demarcated erythematous plaques with silvery scale over extensors. Apply Clobetasol 0.05% cream 2 FTU BD.",
+          "expected_action": "morphology=['plaque', 'scale'], topical_dose_est_g=1.0"
+        }
+      ],
+      "negative_tests": [
+        {
+          "input": "Multiple erythematous papules and vesicles on trunk.",
+          "prohibited_output": "confirmed_diagnosis='Herpes Zoster'"
+        }
+      ]
+    }
+  ]
+}

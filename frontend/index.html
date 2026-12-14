@@ -2,8 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F172A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
 <title>Lumina Clinical — Development Preview &amp; Build Hub</title>
 <style>
 :root{
@@ -299,6 +303,25 @@ tbody tr:last-child td{border-bottom:none}
           </div>
           <a href="../docs/tools/handwriting-annotator.html" class="btn">Open Reference Annotator</a>
         </article>
+      </section>
+
+      <!-- NotebookLM Knowledge & India Regulatory Synthesis -->
+      <section class="card" aria-labelledby="know-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="know-heading">Lumina KNOW Safety Specs &amp; India Compliance (NotebookLM Synthesis)</h2>
+            <p class="muted">19 structured clinical safety rules (<code>docs/proposals/lumina_know_specs_v1.json</code>) &amp; B05 India regulatory checklist (<code>docs/NOTEBOOKLM-KNOWLEDGE-SYNTHESIS.md</code>).</p>
+          </div>
+          <span class="badge badge-ok">19 KNOW Rules Staged · Mobile PWA Ready</span>
+        </div>
+        <div class="tool-grid">
+          <div style="font-size:13px" class="muted">
+            <strong style="color:var(--ink)">Live Mobile KNOW Alerts:</strong> Flags ISMP/NABH error-prone shorthand (<code>U/IU</code>, <code>µg/ug</code> vs <code>mg</code>, trailing zeros <code>X.0</code>, naked decimals <code>.X</code>, <code>OD</code>, <code>MS</code>) directly during resident verification.
+          </div>
+          <div style="font-size:13px" class="muted">
+            <strong style="color:var(--ink)">India B05 Compliance Scope:</strong> DPDP Act 2023/2025, CDSCO MDSW (July 2026 non-SaMD documentation boundary), ABDM FHIR v6.5.0, NMC RMP accountability, and CERT-In 6h/180d/SBOM audit readiness.
+          </div>
+        </div>
       </section>
 
       <!-- Live In-Browser Safety Self-Check -->

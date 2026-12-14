@@ -97,6 +97,16 @@ class LiveApiIntegrationTests(unittest.TestCase):
                 body = resp.read().decode("utf-8")
                 self.assertIn("Lumina Clinical", body)
 
+        # Mobile PWA static assets served cleanly with correct content types
+        for route, expected_ct in (
+            ("/frontend/manifest.json", "application/manifest+json"),
+            ("/frontend/sw.js", "application/javascript"),
+            ("/frontend/icon.svg", "image/svg+xml"),
+        ):
+            with opener.open(f"{self.base_url}{route}", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn(expected_ct, resp.headers.get("Content-Type", ""))
+
     def test_single_session_kickout_and_cross_origin_csrf_rejection(self):
         c1 = LuminaApiClient(self.base_url)
         c2 = LuminaApiClient(self.base_url)

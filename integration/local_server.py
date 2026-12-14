@@ -466,9 +466,9 @@ class _LuminaRequestHandler(BaseHTTPRequestHandler):
         body = json.dumps(payload, allow_nan=False).encode("utf-8")
         self._send_bytes(status, body, "application/json; charset=utf-8")
 
-    def _send_html_file(self, filename: str) -> None:
+    def _send_static_asset(self, rel_path: str, content_type: str) -> None:
         root = self.server.static_root.resolve()
-        target = (root / filename).resolve()
+        target = (root / rel_path).resolve()
         try:
             target.relative_to(root)
         except ValueError:
@@ -477,7 +477,10 @@ class _LuminaRequestHandler(BaseHTTPRequestHandler):
         if not target.is_file():
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "NOT_FOUND"})
             return
-        self._send_bytes(HTTPStatus.OK, target.read_bytes(), "text/html; charset=utf-8")
+        self._send_bytes(HTTPStatus.OK, target.read_bytes(), content_type)
+
+    def _send_html_file(self, filename: str) -> None:
+        self._send_static_asset(filename, "text/html; charset=utf-8")
 
     def _check_origin(self) -> bool:
         origin = self.headers.get("Origin")
@@ -523,6 +526,15 @@ class _LuminaRequestHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in {"/frontend", "/frontend/", "/frontend/index.html", "/hub"}:
             self._send_html_file("frontend/index.html")
+            return
+        if path == "/frontend/manifest.json":
+            self._send_static_asset("frontend/manifest.json", "application/manifest+json; charset=utf-8")
+            return
+        if path == "/frontend/sw.js":
+            self._send_static_asset("frontend/sw.js", "application/javascript; charset=utf-8")
+            return
+        if path == "/frontend/icon.svg":
+            self._send_static_asset("frontend/icon.svg", "image/svg+xml; charset=utf-8")
             return
         if path in {"/", "/workbench", "/clinical-workbench.html"}:
             self._send_html_file("clinical-workbench.html")

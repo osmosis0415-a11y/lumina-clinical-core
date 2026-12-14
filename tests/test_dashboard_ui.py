@@ -121,7 +121,7 @@ class DashboardAndWorkbenchUITests(unittest.TestCase):
         const gate = api.computeLcqi(scores, 0, true, true);
         console.log(JSON.stringify({{ valid, badValid, precision, gate }}));
         """
-        proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, check=True)
+        proc = subprocess.run([node], input=harness, capture_output=True, text=True, check=True)
         out = json.loads(proc.stdout.strip())
 
         self.assertTrue(out["valid"])
@@ -131,6 +131,135 @@ class DashboardAndWorkbenchUITests(unittest.TestCase):
         self.assertAlmostEqual(out["gate"]["lcqi"], py_gate["lcqi"], places=6)
         self.assertEqual(out["gate"]["engineering_target_met"], py_gate["engineering_target_met"])
         self.assertFalse(out["gate"]["clinical_release_allowed"])
+
+    def test_mobile_pwa_manifest_service_worker_and_portrait_shell(self):
+        manifest_path = REPO_ROOT / "frontend" / "manifest.json"
+        sw_path = REPO_ROOT / "frontend" / "sw.js"
+        icon_path = REPO_ROOT / "frontend" / "icon.svg"
+        self.assertTrue(manifest_path.is_file(), "frontend/manifest.json missing")
+        self.assertTrue(sw_path.is_file(), "frontend/sw.js missing")
+        self.assertTrue(icon_path.is_file(), "frontend/icon.svg missing")
+
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("display"), "standalone")
+        self.assertEqual(manifest.get("orientation"), "portrait-primary")
+        self.assertEqual(manifest.get("start_url"), "../clinical-workbench.html")
+        self.assertTrue(any(ic.get("src") == "./icon.svg" for ic in manifest.get("icons", [])))
+
+        sw_src = sw_path.read_text(encoding="utf-8")
+        self.assertIn("/api/", sw_src, "Service worker must explicitly bypass /api/ routes")
+        self.assertIn("url.origin !== self.location.origin", sw_src, "Service worker must ignore cross-origin requests")
+        self.assertNotIn("localStorage", sw_src)
+        self.assertNotIn("sessionStorage", sw_src)
+
+        wb_html = (REPO_ROOT / "clinical-workbench.html").read_text(encoding="utf-8")
+        for marker in (
+            'rel="manifest" href="./frontend/manifest.json"',
+            "viewport-fit=cover",
+            "env(safe-area-inset-bottom",
+            "bottom-nav",
+            'capture="environment"',
+            "./frontend/sw.js",
+        ):
+            self.assertIn(marker, wb_html, f"Mobile PWA marker {marker!r} missing in clinical-workbench.html")
+
+    def test_notebooklm_lumina_know_specs_and_synthesis_doc(self):
+        spec_path = REPO_ROOT / "docs" / "proposals" / "lumina_know_specs_v1.json"
+        doc_path = REPO_ROOT / "docs" / "NOTEBOOKLM-KNOWLEDGE-SYNTHESIS.md"
+        self.assertTrue(spec_path.is_file(), "docs/proposals/lumina_know_specs_v1.json missing")
+        self.assertTrue(doc_path.is_file(), "docs/NOTEBOOKLM-KNOWLEDGE-SYNTHESIS.md missing")
+
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        self.assertEqual(spec.get("schema_version"), "1.0.0")
+        principles = spec.get("architecture_principles", {})
+        self.assertTrue(principles.get("mandatory_clinician_verification"))
+        self.assertTrue(principles.get("no_autonomous_diagnosis_or_treatment"))
+        rules = spec.get("knowledge_rules", [])
+        self.assertEqual(len(rules), 19)
+        rule_ids = {r.get("rule_id") for r in rules}
+        for required_id in ("KNOW-ABBR-001", "KNOW-ABBR-002", "KNOW-ABBR-003", "KNOW-ABBR-004", "KNOW-IND-001"):
+            self.assertIn(required_id, rule_ids)
+
+    def test_workbench_know_safety_scanner_and_https_backend_validator(self):
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node.js not available in this environment")
+
+        wb_html = (REPO_ROOT / "clinical-workbench.html").read_text(encoding="utf-8")
+        match = re.search(r"<script>([\s\S]*?)</script>", wb_html)
+        self.assertIsNotNone(match, "Script block missing in clinical-workbench.html")
+        script_body = match.group(1)
+
+        harness = f"""
+        const noop = () => ({{
+          replaceChildren() {{}},
+          append() {{}},
+          addEventListener() {{}},
+          setAttribute() {{}},
+          removeAttribute() {{}},
+          classList: {{ toggle() {{}}, contains() {{ return false; }} }},
+          value: "",
+          checked: false,
+          disabled: false,
+          hidden: false,
+          textContent: "",
+          className: "",
+          files: []
+        }});
+        global.document = {{
+          documentElement: {{ classList: {{ toggle() {{}}, contains() {{ return false; }} }} }},
+          getElementById: noop,
+          createElement: noop,
+          querySelectorAll: () => [],
+          addEventListener() {{}}
+        }};
+        Object.defineProperty(global, "navigator", {{ value: {{ onLine: true }}, configurable: true }});
+        global.window = {{
+          location: {{ protocol: "file:", hostname: "" }},
+          addEventListener() {{}}
+        }};
+        global.fetch = () => Promise.reject(new Error("offline"));
+        {script_body}
+        const api = global.window.__LUMINA_WORKBENCH__;
+        const tryUrl = (raw) => {{
+          try {{ return {{ ok: true, value: api.validateBackendUrl(raw) }}; }}
+          catch (err) {{ return {{ ok: false, error: err.message }}; }}
+        }};
+        console.log(JSON.stringify({{
+          insulin: api.scanLuminaKnowSafety("Inj. Regular Insulin 6 U SC TDS"),
+          microgram: api.scanLuminaKnowSafety("Tab. Levothyroxine 50 ug OD"),
+          nakedDec: api.scanLuminaKnowSafety("Inj. Haloperidol .5 mg IM SOS"),
+          trailingZero: api.scanLuminaKnowSafety("Inj. Morphine 5.0 mg IV"),
+          ambigAbbr: api.scanLuminaKnowSafety("MS 2 mg QOD"),
+          clean: api.scanLuminaKnowSafety("Tab. Paracetamol 500 mg PO TDS"),
+          urlHttps: tryUrl("https://api.pilot-hospital.example/"),
+          urlLoopback: tryUrl("http://127.0.0.1:8765"),
+          urlPlainHttp: tryUrl("http://api.pilot-hospital.example"),
+          urlCreds: tryUrl("https://user:pass@api.pilot-hospital.example"),
+          urlFtpLoop: tryUrl("ftp://localhost:21"),
+          urlEmpty: tryUrl("")
+        }}));
+        """
+        proc = subprocess.run([node], input=harness, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, f"Node harness failed: {proc.stderr}")
+        out = json.loads(proc.stdout.strip())
+
+        self.assertTrue(any("KNOW-ABBR-001" in f for f in out["insulin"]))
+        self.assertTrue(any("KNOW-ABBR-002" in f for f in out["microgram"]))
+        self.assertTrue(any("KNOW-IND-001" in f for f in out["microgram"]))
+        self.assertTrue(any("KNOW-ABBR-003" in f for f in out["nakedDec"]))
+        self.assertTrue(any("KNOW-ABBR-003" in f for f in out["trailingZero"]))
+        self.assertTrue(any("KNOW-ABBR-004" in f for f in out["ambigAbbr"]))
+        self.assertEqual(out["clean"], [])
+
+        self.assertTrue(out["urlHttps"]["ok"])
+        self.assertEqual(out["urlHttps"]["value"], "https://api.pilot-hospital.example")
+        self.assertTrue(out["urlLoopback"]["ok"])
+        self.assertFalse(out["urlPlainHttp"]["ok"])
+        self.assertFalse(out["urlCreds"]["ok"])
+        self.assertFalse(out["urlFtpLoop"]["ok"])
+        self.assertTrue(out["urlEmpty"]["ok"])
+        self.assertEqual(out["urlEmpty"]["value"], "")
 
 
 if __name__ == "__main__":

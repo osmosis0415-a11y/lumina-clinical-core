@@ -2,9 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'">
-<title>Resident Dashboard &amp; Verification Workbench — Lumina Clinical</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F172A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lumina Clinical">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https:; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'">
+<link rel="manifest" href="./frontend/manifest.json">
+<link rel="icon" href="./frontend/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./frontend/icon.svg">
+<title>Lumina Clinical — Mobile Resident Workbench</title>
 <style>
 :root{
   --bg:#F8FAFC;--surface:#FFFFFF;--surface-subtle:#F1F5F9;--surface-hover:#E2E8F0;
@@ -17,6 +24,7 @@
   --r-sm:4px;--r-def:6px;--r-md:8px;--r-full:9999px;
   --font-sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --font-mono:"Source Code Pro",ui-monospace,SFMono-Regular,Consolas,monospace;
+  --bottom-nav-h:64px;
 }
 html.dark{
   --bg:#0B1120;--surface:#0F172A;--surface-subtle:#1E293B;--surface-hover:#334155;
@@ -27,7 +35,7 @@ html.dark{
   --crit:#FCA5A5;--crit-bg:#450A0A;--crit-dot:#EF4444;
   --accent-bg:#134E4A;--accent-ink:#99F6E4;
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none !important}
 body{margin:0;font:400 14px/20px var(--font-sans);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
 .tabular{font-variant-numeric:tabular-nums}
@@ -35,6 +43,7 @@ body{margin:0;font:400 14px/20px var(--font-sans);background:var(--bg);color:var
 .muted{color:var(--muted)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
+/* Mobile-First Shell */
 .shell{min-height:100vh;display:flex;flex-direction:column}
 .backdrop{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:30}
 .sidebar{
@@ -46,39 +55,31 @@ body{margin:0;font:400 14px/20px var(--font-sans);background:var(--bg);color:var
 .sidebar.open{transform:translateX(0)}
 .side-brand{padding:16px;border-bottom:1px solid var(--border)}
 .brand-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
-.brand-mark{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;letter-spacing:-.01em;color:var(--primary)}
+.brand-mark{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;color:var(--primary)}
 .brand-icon{width:28px;height:28px;border-radius:var(--r-def);background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex-shrink:0}
-.unit-pill{
-  width:100%;padding:8px 10px;border-radius:var(--r-def);border:1px solid var(--border);
-  background:var(--surface-subtle);text-align:left;display:flex;flex-direction:column;gap:2px;
-}
+.unit-pill{padding:8px 10px;border-radius:var(--r-def);border:1px solid var(--border);background:var(--surface-subtle);display:flex;flex-direction:column;gap:2px}
 .unit-title{font-size:12px;font-weight:600;color:var(--ink)}
 .unit-sub{font-size:11px;color:var(--muted)}
-
 .nav{padding:12px;display:flex;flex-direction:column;gap:4px}
 .nav a{
   display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:8px 12px;border-radius:var(--r-def);text-decoration:none;
-  color:var(--ink);font-size:14px;font-weight:500;min-height:38px;
-  transition:background-color 100ms ease-out,color 100ms ease-out;
+  color:var(--ink);font-size:14px;font-weight:500;min-height:42px;
 }
 .nav a:hover{background:var(--surface-subtle)}
 .nav a[aria-current="page"]{background:var(--accent-bg);color:var(--accent-ink);font-weight:600}
 .nav-left{display:flex;align-items:center;gap:10px}
-.nav-count{font-family:var(--font-mono);font-size:12px;color:var(--muted)}
 .nav-badge{
   min-width:22px;height:22px;padding:0 6px;border-radius:var(--r-full);
   background:var(--warn-bg);color:var(--warn);font-size:11px;font-weight:600;
   display:inline-flex;align-items:center;justify-content:center;
 }
-
 .side-foot{padding:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
 .theme-btn{
   width:100%;display:flex;align-items:center;justify-content:space-between;
   padding:7px 10px;border-radius:var(--r-def);border:1px solid var(--border);
-  background:var(--surface-subtle);color:var(--ink);font:500 12px/16px var(--font-sans);cursor:pointer;min-height:36px;
+  background:var(--surface-subtle);color:var(--ink);font:500 12px/16px var(--font-sans);cursor:pointer;min-height:40px;
 }
-.theme-btn:hover{background:var(--surface-hover)}
 .user-card{display:flex;align-items:center;gap:10px;padding:4px 6px}
 .avatar{
   width:32px;height:32px;border-radius:var(--r-full);background:var(--primary);color:var(--on-primary);
@@ -87,97 +88,87 @@ body{margin:0;font:400 14px/20px var(--font-sans);background:var(--bg);color:var
 .user-name{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user-role{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-.main-col{flex:1;min-width:0;display:flex;flex-direction:column}
+/* Main Column + Safe Area Insets */
+.main-col{flex:1;min-width:0;display:flex;flex-direction:column;padding-bottom:calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 12px)}
 .gov-bar{
   background:var(--crit-bg);color:var(--crit);border-bottom:1px solid var(--border);
-  padding:8px 16px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:calc(6px + env(safe-area-inset-top, 0px)) 14px 6px;font-size:11px;font-weight:600;
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
 }
 .topbar{
   position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);
-  padding:12px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;
 }
-.topbar-left{display:flex;align-items:center;gap:12px;min-width:0}
-.topbar h1{margin:0;font-size:18px;line-height:24px;font-weight:600;letter-spacing:-.01em;color:var(--primary)}
-.topbar-sub{margin:2px 0 0;font-size:12px;color:var(--muted)}
-.topbar-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.topbar-left{display:flex;align-items:center;gap:10px;min-width:0}
+.topbar h1{margin:0;font-size:16px;line-height:22px;font-weight:600;color:var(--primary)}
+.topbar-sub{margin:1px 0 0;font-size:11px;color:var(--muted)}
+.topbar-right{display:flex;align-items:center;gap:8px}
 
-.search-wrap{position:relative;width:100%;max-width:260px}
-.search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none;display:flex}
-.search-wrap input{padding-left:34px}
+.content{flex:1;padding:12px 14px;max-width:1440px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:14px}
 
-.content{flex:1;padding:16px;max-width:1440px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+/* Mobile Portrait Tab Panes (all visible on desktop >=1024px) */
+.tab-pane{display:none;flex-direction:column;gap:14px}
+.tab-pane.active{display:flex}
 
-.kpi-grid{display:grid;grid-template-columns:1fr;gap:12px}
-.card{
-  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
-  padding:16px;display:flex;flex-direction:column;gap:10px;
-}
+/* KPI Strip */
+.kpi-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:14px;display:flex;flex-direction:column;gap:10px}
 .card-subtle{background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--r-def);padding:12px;display:flex;flex-direction:column;gap:8px}
-.kpi-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
-.kpi-title{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
-.kpi-sub{margin:2px 0 0;font-size:12px;color:var(--muted)}
-.kpi-num{font-size:24px;line-height:28px;font-weight:700;color:var(--primary);letter-spacing:-.02em}
-.kpi-foot{margin:0;font-size:12px;color:var(--muted)}
+.kpi-head{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}
+.kpi-title{margin:0;font-size:13px;font-weight:600;color:var(--ink)}
+.kpi-sub{margin:1px 0 0;font-size:11px;color:var(--muted)}
+.kpi-num{font-size:22px;line-height:26px;font-weight:700;color:var(--primary)}
 
-.grid-12{display:grid;grid-template-columns:1fr;gap:20px;align-items:start}
-.col-main,.col-side{display:flex;flex-direction:column;gap:16px;min-width:0}
-
+/* Controls (44px+ one-handed touch targets) */
 input,select,textarea{
-  width:100%;min-height:38px;padding:7px 10px;border:1px solid var(--border-strong);
+  width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--border-strong);
   border-radius:var(--r-def);background:var(--bg);color:var(--ink);font:inherit;
 }
-input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 label.field{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--ink)}
 button{
-  min-height:36px;padding:6px 12px;border-radius:var(--r-def);border:1px solid var(--border-strong);
+  min-height:44px;padding:8px 14px;border-radius:var(--r-def);border:1px solid var(--border-strong);
   background:var(--surface);color:var(--ink);font:500 13px/18px var(--font-sans);cursor:pointer;
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  transition:background-color 100ms ease-out,opacity 100ms ease-out;
 }
 button:hover:not(:disabled){background:var(--surface-subtle)}
 button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
-button.primary:hover:not(:disabled){opacity:.92;background:var(--accent)}
 button.navy{background:var(--primary);color:var(--on-primary);border-color:var(--primary);font-weight:600}
-button.navy:hover:not(:disabled){opacity:.92;background:var(--primary)}
 button.danger{background:var(--crit-bg);color:var(--crit);border-color:var(--crit-dot);font-weight:600}
-button.icon-btn{width:36px;height:36px;padding:0;border-color:var(--border)}
-button.sm{min-height:30px;padding:4px 8px;font-size:12px}
+button.icon-btn{width:40px;height:40px;min-height:40px;padding:0;border-color:var(--border)}
+button.sm{min-height:36px;padding:6px 10px;font-size:12px}
 button:disabled{opacity:.5;cursor:not-allowed}
 
-.badge{
-  display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:var(--r-sm);
-  font-size:11px;line-height:16px;font-weight:600;width:max-content;white-space:nowrap;
-}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:var(--r-sm);font-size:11px;line-height:16px;font-weight:600;width:max-content;white-space:nowrap}
 .badge-ok{background:var(--ok-bg);color:var(--ok)}
 .badge-warn{background:var(--warn-bg);color:var(--warn)}
 .badge-crit{background:var(--crit-bg);color:var(--crit)}
 .badge-accent{background:var(--accent-bg);color:var(--accent-ink)}
 .dot{width:7px;height:7px;border-radius:var(--r-full);display:inline-block;flex-shrink:0}
-.dot-ok{background:var(--ok-dot)}.dot-warn{background:var(--warn-dot)}.dot-crit{background:var(--crit-dot)}.dot-accent{background:var(--accent)}
+.dot-crit{background:var(--crit-dot)}.dot-ok{background:var(--ok-dot)}.dot-warn{background:var(--warn-dot)}
 
 .alert{padding:10px 12px;border-radius:var(--r-def);font-size:13px;border:1px solid var(--border);display:flex;align-items:flex-start;gap:8px}
 .alert-ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok-dot)}
 .alert-warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-dot)}
 .alert-crit{background:var(--crit-bg);color:var(--crit);border-color:var(--crit-dot)}
 
-.section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
-.section-head h2{margin:0;font-size:16px;line-height:22px;font-weight:600;color:var(--primary)}
+.section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.section-head h2{margin:0;font-size:15px;line-height:21px;font-weight:600;color:var(--primary)}
 .section-head p{margin:2px 0 0;font-size:12px;color:var(--muted)}
 .pills{display:flex;flex-wrap:wrap;gap:6px}
-.pill{min-height:30px;padding:4px 10px;font-size:12px;border-radius:var(--r-def);border:1px solid var(--border);background:var(--surface);color:var(--ink)}
+.pill{min-height:34px;padding:4px 10px;font-size:12px;border-radius:var(--r-def);border:1px solid var(--border);background:var(--surface);color:var(--ink)}
 .pill[aria-selected="true"]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
-.table-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);overflow-x:auto}
-table{width:100%;border-collapse:collapse;text-align:left;min-width:580px}
-thead{background:var(--surface-subtle);border-bottom:1px solid var(--border)}
-th{padding:10px 12px;font-size:12px;font-weight:600;color:var(--ink)}
-td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:top}
-tbody tr:last-child td{border-bottom:none}
-tbody tr:hover{background:var(--surface-subtle)}
-tbody tr.selected{background:var(--accent-bg)}
+
+.enc-list{display:flex;flex-direction:column;gap:8px}
+.enc-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
+  padding:12px;display:flex;flex-direction:column;gap:8px;
+}
+.enc-card.selected{border-color:var(--accent);background:var(--accent-bg)}
 
 .dropzone{
-  border:1px dashed var(--border-strong);border-radius:var(--r-def);padding:14px;
-  background:var(--bg);display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;
+  border:2px dashed var(--border-strong);border-radius:var(--r-md);padding:16px;
+  background:var(--bg);display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;
 }
 .preview-img{max-width:100%;max-height:220px;object-fit:contain;border:1px solid var(--border);border-radius:var(--r-def);background:var(--surface)}
 .form-grid{display:grid;grid-template-columns:1fr;gap:10px}
@@ -185,23 +176,40 @@ tbody tr.selected{background:var(--accent-bg)}
 .stack{display:flex;flex-direction:column;gap:10px}
 .audit-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .audit-list li{padding:8px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:10px;font-size:12px}
-.audit-list li:first-child{padding-top:0}
-.audit-list li:last-child{border-bottom:none;padding-bottom:0}
+.audit-list li:last-child{border-bottom:none}
+
+/* Persistent Smartphone Portrait Bottom Navigation Bar */
+.bottom-nav{
+  position:fixed;left:0;right:0;bottom:0;z-index:25;
+  background:var(--surface);border-top:1px solid var(--border);
+  padding:6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+  display:grid;grid-template-columns:repeat(5,1fr);gap:2px;
+}
+.bnav-btn{
+  min-height:48px;padding:4px 2px;border:none;background:transparent;color:var(--muted);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  font-size:11px;font-weight:500;border-radius:var(--r-def);position:relative;
+}
+.bnav-btn[aria-current="page"]{color:var(--accent);background:var(--accent-bg);font-weight:600}
+.bnav-pill{
+  position:absolute;top:2px;right:8px;min-width:18px;height:18px;padding:0 5px;
+  border-radius:var(--r-full);background:var(--warn-dot);color:#fff;font-size:10px;font-weight:700;
+  display:inline-flex;align-items:center;justify-content:center;
+}
 
 @media (min-width:640px){
-  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (min-width:1024px){
   .shell{flex-direction:row}
   .sidebar{position:static;transform:none;min-height:100vh;flex-shrink:0}
-  .backdrop,.mobile-only{display:none !important}
+  .backdrop,.mobile-only,.bottom-nav{display:none !important}
+  .main-col{padding-bottom:24px}
   .topbar{padding:14px 24px}
-  .content{padding:24px}
-}
-@media (min-width:1280px){
+  .content{padding:20px 24px}
   .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .grid-12{grid-template-columns:minmax(0,8fr) minmax(0,4fr)}
+  .desktop-grid{display:grid;grid-template-columns:minmax(0,8fr) minmax(0,4fr);gap:20px;align-items:start}
+  .tab-pane{display:flex !important}
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important}
@@ -218,7 +226,7 @@ tbody tr.selected{background:var(--accent-bg)}
         <div class="brand-row">
           <div class="brand-mark">
             <span class="brand-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
             </span>
             <span>LUMINA CLINICAL</span>
           </div>
@@ -227,7 +235,7 @@ tbody tr.selected{background:var(--accent-bg)}
           </button>
         </div>
         <div class="unit-pill">
-          <span id="unit-name" class="unit-title">Local Pilot Workspace</span>
+          <span id="unit-name" class="unit-title">Mobile Ward PWA</span>
           <span id="unit-sub" class="unit-sub">Detecting runtime · BUILD Stage</span>
         </div>
       </div>
@@ -242,28 +250,15 @@ tbody tr.selected{background:var(--accent-bg)}
         <a href="./clinical-workbench.html" aria-current="page">
           <span class="nav-left">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-            <span>Resident Workbench</span>
+            <span>Mobile Workbench</span>
           </span>
           <span id="nav-unverified-badge" class="nav-badge tabular">0</span>
-        </a>
-        <a href="#draft-panel">
-          <span class="nav-left">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>
-            <span>Discharge Draft</span>
-          </span>
-        </a>
-        <a href="#capture-panel">
-          <span class="nav-left">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-            <span>Document Capture</span>
-          </span>
         </a>
         <a href="./benchmark-dashboard.html">
           <span class="nav-left">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
             <span>Benchmark &amp; LCQI</span>
           </span>
-          <span id="nav-enc-count" class="nav-count tabular">0</span>
         </a>
       </nav>
     </div>
@@ -289,248 +284,280 @@ tbody tr.selected{background:var(--accent-bg)}
   <div class="main-col">
     <div class="gov-bar" role="alert">
       <span class="dot dot-crit" aria-hidden="true"></span>
-      <span>BUILD STAGE ONLY · Synthetic development testing only (NEVER upload real patient photos) · Mandatory human verification · Clinical export permanently blocked.</span>
+      <span>BUILD STAGE ONLY · Mobile PWA Preview · Synthetic data only (NO real patient photos) · Export blocked</span>
     </div>
 
     <header class="topbar">
       <div class="topbar-left">
-        <button id="open-sidebar-btn" type="button" class="icon-btn mobile-only" aria-label="Open navigation">
+        <button id="open-sidebar-btn" type="button" class="icon-btn mobile-only" aria-label="Open menu">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
         </button>
         <div>
-          <h1>Resident Dashboard</h1>
-          <p class="topbar-sub">Photograph once. Understand accurately. Write professionally. Verify before release.</p>
+          <h1>Lumina Clinical</h1>
+          <p id="active-enc-pill" class="topbar-sub">No encounter selected · Tap Settings or Resident</p>
         </div>
       </div>
-
       <div class="topbar-right">
-        <label class="search-wrap">
-          <span class="sr-only">Search encounters or candidates</span>
-          <span class="search-icon" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          </span>
-          <input id="dashboard-search" type="search" placeholder="Search encounter, field...">
-        </label>
-        <button id="focus-capture-btn" type="button" class="primary">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-          <span>Capture Document</span>
+        <span id="conn-badge" class="badge badge-warn">Offline</span>
+        <button id="mobile-theme-btn" type="button" class="icon-btn mobile-only" aria-label="Toggle dark mode">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
       </div>
     </header>
 
     <main class="content">
-      <div id="server-status" class="alert alert-warn" role="status">Detecting local loopback API or GitHub Pages synthetic sandbox...</div>
+      <div id="server-status" class="alert alert-warn" role="status">Detecting hosted HTTPS backend or synthetic sandbox...</div>
+
+      <!-- Quick one-tap start banner when signed out on mobile -->
+      <div id="quick-start-bar" class="card-subtle">
+        <div class="section-head">
+          <div>
+            <strong>Quick Test Sign-In (Synthetic Pilot)</strong>
+            <div class="muted" style="font-size:12px">Tap a role to test capture, Lumina KNOW safety flags, verification &amp; audit chain.</div>
+          </div>
+          <div class="row">
+            <button type="button" class="primary sm quick-login-btn" data-user="res_demo_01" data-pass="synthetic-resident-pass">Resident</button>
+            <button type="button" class="navy sm quick-login-btn" data-user="clin_demo_01" data-pass="synthetic-clinician-pass">Clinician (Audit)</button>
+            <button type="button" class="sm quick-login-btn" data-user="aud_demo_01" data-pass="synthetic-auditor-pass">Auditor</button>
+          </div>
+        </div>
+      </div>
 
       <!-- KPI Strip -->
       <section class="kpi-grid" aria-label="Workspace metrics">
         <article class="card">
           <div class="kpi-head">
-            <div><h2 class="kpi-title">Assigned Encounters</h2><p class="kpi-sub">Institution-scoped</p></div>
+            <div><h2 class="kpi-title">Encounters</h2><p class="kpi-sub">Assigned</p></div>
             <span id="kpi-encounters" class="kpi-num tabular">0</span>
           </div>
-          <p class="kpi-foot">Deny-by-default RBAC isolation</p>
         </article>
         <article class="card">
           <div class="kpi-head">
-            <div><h2 class="kpi-title">Captured Pages</h2><p class="kpi-sub">Active encounter</p></div>
+            <div><h2 class="kpi-title">Pages</h2><p class="kpi-sub">SHA-256</p></div>
             <span id="kpi-pages" class="kpi-num tabular">0</span>
           </div>
-          <p class="kpi-foot">SHA-256 deduplicated locally</p>
         </article>
         <article class="card">
           <div class="kpi-head">
-            <div><h2 class="kpi-title">Unverified Queue</h2><p class="kpi-sub">Human sign-off required</p></div>
+            <div><h2 class="kpi-title">Unverified</h2><p class="kpi-sub">Review queue</p></div>
             <span id="kpi-unverified" class="kpi-num tabular">0</span>
           </div>
-          <span id="kpi-flags-badge" class="badge badge-warn">0 Blocking Flags</span>
+          <span id="kpi-flags-badge" class="badge badge-warn">0 Flags</span>
         </article>
         <article class="card">
           <div class="kpi-head">
-            <div><h2 class="kpi-title">Verified Facts</h2><p class="kpi-sub">Evidence-linked draft</p></div>
+            <div><h2 class="kpi-title">Verified</h2><p class="kpi-sub">Draft facts</p></div>
             <span id="kpi-verified" class="kpi-num tabular">0</span>
           </div>
-          <span class="badge badge-crit">Export Blocked (BUILD)</span>
+          <span class="badge badge-crit">Export Blocked</span>
         </article>
       </section>
 
-      <!-- 12-Column Main Grid -->
-      <div class="grid-12">
-        <div class="col-main">
-          <!-- Assigned Encounters Table -->
-          <section class="stack" aria-labelledby="queue-heading">
-            <div class="section-head">
-              <div>
-                <h2 id="queue-heading">Assigned Encounters Queue</h2>
-                <p>Synthetic opaque identifiers only. Requested encounter is never verified identity until a human confirms it.</p>
-              </div>
-              <div class="row">
-                <div class="pills" role="tablist" aria-label="Filter queue">
-                  <button type="button" role="tab" aria-selected="true" data-filter="all" class="pill queue-filter-btn">All</button>
-                  <button type="button" role="tab" aria-selected="false" data-filter="pending" class="pill queue-filter-btn">Review Required</button>
-                  <button type="button" role="tab" aria-selected="false" data-filter="quarantined" class="pill queue-filter-btn">Quarantined</button>
+      <div class="desktop-grid">
+        <div class="stack">
+          <!-- TAB 1: QUEUE -->
+          <section id="pane-queue" class="tab-pane active" aria-labelledby="queue-heading">
+            <div class="card">
+              <div class="section-head">
+                <div>
+                  <h2 id="queue-heading">Assigned Encounters</h2>
+                  <p>Opaque synthetic IDs only. Tap an encounter to capture or verify.</p>
                 </div>
-                <button id="refresh-btn" type="button" disabled>Refresh</button>
+                <button id="refresh-btn" type="button" class="sm" disabled>Refresh</button>
               </div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Encounter ID</th>
-                    <th scope="col">Institution</th>
-                    <th scope="col">Pages / Verified</th>
-                    <th scope="col">Clinical State</th>
-                    <th scope="col" style="text-align:right">Action</th>
-                  </tr>
-                </thead>
-                <tbody id="encounter-rows">
-                  <tr><td colspan="5" class="muted">Sign in to load assigned synthetic encounters.</td></tr>
-                </tbody>
-              </table>
+              <input id="dashboard-search" type="search" placeholder="Search encounter ID or institution...">
+              <div class="pills" role="tablist" aria-label="Filter queue">
+                <button type="button" role="tab" aria-selected="true" data-filter="all" class="pill queue-filter-btn">All</button>
+                <button type="button" role="tab" aria-selected="false" data-filter="pending" class="pill queue-filter-btn">Review Required</button>
+                <button type="button" role="tab" aria-selected="false" data-filter="quarantined" class="pill queue-filter-btn">Quarantined</button>
+              </div>
+              <div id="encounter-list" class="enc-list">
+                <p class="muted">Sign in above to load assigned synthetic encounters.</p>
+              </div>
             </div>
           </section>
 
-          <!-- Mandatory Human Verification Panel -->
-          <section id="verification-panel" class="card" aria-labelledby="verify-heading">
-            <div class="section-head">
-              <div>
-                <h2 id="verify-heading">Mandatory Human Verification Queue</h2>
-                <p>Every extracted candidate arrives UNVERIFIED. Confirm encounter identity, exact value, region, and ISO clinical date from source — or quarantine mismatched pages.</p>
+          <!-- TAB 3: VERIFY -->
+          <section id="pane-verify" class="tab-pane" aria-labelledby="verify-heading">
+            <div class="card">
+              <div class="section-head">
+                <div>
+                  <h2 id="verify-heading">Human Verification &amp; KNOW Safety</h2>
+                  <p>Every candidate arrives UNVERIFIED. Lumina KNOW flags error-prone abbreviations (U/IU, µg, .X, X.0, OD, MS) before promotion.</p>
+                </div>
               </div>
-            </div>
-            <div id="pages-list" class="stack">
-              <p class="muted">Select an encounter to inspect captured pages and candidates.</p>
+              <div id="pages-list" class="stack">
+                <p class="muted">Select an encounter to inspect captured pages and candidates.</p>
+              </div>
             </div>
           </section>
 
-          <!-- Evidence-Linked Discharge Draft -->
-          <section id="draft-panel" class="card" aria-labelledby="draft-heading">
-            <div class="section-head">
-              <div>
-                <h2 id="draft-heading">Evidence-Linked Discharge Draft</h2>
-                <p>Source-linked verified facts only. Conflicts are surfaced explicitly and never auto-resolved.</p>
+          <!-- TAB 4: DRAFT -->
+          <section id="pane-draft" class="tab-pane" aria-labelledby="draft-heading">
+            <div class="card">
+              <div class="section-head">
+                <div>
+                  <h2 id="draft-heading">Evidence-Linked Discharge Draft</h2>
+                  <p>Source-cited verified facts only. Conflicts stay flagged until resolved.</p>
+                </div>
+                <span class="badge badge-accent">DRAFT_ONLY</span>
               </div>
               <div class="row">
-                <span class="badge badge-accent">DRAFT_ONLY</span>
                 <button id="test-export-block-btn" type="button" class="sm" disabled>Test Blocked Export (403)</button>
-                <button id="export-btn" type="button" class="danger" disabled title="Blocked during BUILD stage">Export PDF (Blocked)</button>
+                <button id="export-btn" type="button" class="danger sm" disabled title="Blocked during BUILD stage">Export PDF (Blocked)</button>
               </div>
-            </div>
-            <div id="export-msg" class="muted" role="status"></div>
-            <div id="draft-flags" class="stack"></div>
-            <div id="draft-meta" class="mono muted"></div>
-            <div id="draft-facts" class="stack">
-              <p class="muted">[Not documented in verified evidence]</p>
+              <div id="export-msg" class="muted" role="status"></div>
+              <div id="draft-flags" class="stack"></div>
+              <div id="draft-meta" class="mono muted"></div>
+              <div id="draft-facts" class="stack">
+                <p class="muted">[Not documented in verified evidence]</p>
+              </div>
             </div>
           </section>
         </div>
 
-        <aside class="col-side" aria-label="Session, document capture, and audit trail">
-          <!-- Single-Session Auth -->
-          <section class="card" aria-labelledby="auth-heading">
-            <div class="section-head">
-              <div>
-                <h2 id="auth-heading">Single-Session Auth</h2>
-                <p>One active session per user. New sign-in immediately revokes prior tokens. Token stays in memory only.</p>
+        <div class="stack">
+          <!-- TAB 2: CAPTURE -->
+          <section id="pane-capture" class="tab-pane" aria-labelledby="capture-heading">
+            <div class="card">
+              <div class="section-head">
+                <div>
+                  <h2 id="capture-heading">Camera-First Ward Capture</h2>
+                  <p>Capture multiple pages or PDFs, compute SHA-256, check quality warnings, and detect exact duplicates.</p>
+                </div>
               </div>
+              <button id="gen-synth-sheet-btn" type="button" class="primary" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                <span>Generate Synthetic Case Sheet PNG</span>
+              </button>
+              <form id="capture-form" class="stack">
+                <div class="dropzone">
+                  <label class="field" style="width:100%;align-items:center">
+                    <span>Take photo or select PNG / JPG / WEBP</span>
+                    <input id="page-file" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" multiple required>
+                  </label>
+                  <span class="muted" style="font-size:11px">Processed offline in-browser (Sandbox) or sent over HTTPS to configured backend</span>
+                </div>
+                <img id="page-preview" class="preview-img" alt="Selected page preview" hidden>
+                <label class="field">Synthetic Candidate Field (optional)
+                  <input id="cand-field" type="text" placeholder="e.g. medication.insulin">
+                </label>
+                <label class="field">Verbatim Transcription (try '6 U' or '.5 mg' to test KNOW flags)
+                  <input id="cand-text" type="text" placeholder="e.g. Inj. Regular Insulin 6 U SC TDS">
+                </label>
+                <div class="form-grid">
+                  <label class="field">Page Region (nullable)
+                    <input id="cand-region" type="text" placeholder="e.g. row 2">
+                  </label>
+                  <label class="field">Date As Written
+                    <input id="cand-date" type="text" placeholder="e.g. 12/01">
+                  </label>
+                </div>
+                <button type="submit" id="capture-submit" class="navy" disabled>Prepare &amp; Queue UNVERIFIED Page</button>
+              </form>
+              <div id="capture-msg" class="muted" role="status"></div>
             </div>
-            <div id="session-badge" class="alert alert-warn">Not signed in.</div>
-            <div class="stack">
-              <div class="muted" style="font-size:12px">Quick synthetic test logins:</div>
-              <div class="row">
-                <button type="button" class="sm quick-login-btn" data-user="res_demo_01" data-pass="synthetic-resident-pass">Resident</button>
-                <button type="button" class="sm quick-login-btn" data-user="clin_demo_01" data-pass="synthetic-clinician-pass">Clinician (Audit)</button>
-                <button type="button" class="sm quick-login-btn" data-user="aud_demo_01" data-pass="synthetic-auditor-pass">Auditor</button>
-              </div>
-            </div>
-            <form id="login-form" class="stack">
-              <label class="field">User ID
-                <input id="user-id" type="text" autocomplete="username" placeholder="res_demo_01" required>
-              </label>
-              <label class="field">Pilot Passcode
-                <input id="passcode" type="password" autocomplete="current-password" placeholder="synthetic-resident-pass" required>
-              </label>
-              <div class="row">
-                <button type="submit" class="navy" style="flex:1">Sign In</button>
-                <button id="logout-btn" type="button" disabled>Sign Out</button>
-              </div>
-            </form>
           </section>
 
-          <!-- Quick Document Capture -->
-          <section id="capture-panel" class="card" aria-labelledby="capture-heading">
-            <div class="section-head">
-              <div>
-                <h2 id="capture-heading">Quick Document Capture</h2>
-                <p>Prepare image locally, compute SHA-256, check quality warnings, and detect exact duplicates.</p>
+          <!-- TAB 5: SETTINGS / AUTH / SERVER / AUDIT -->
+          <section id="pane-settings" class="tab-pane" aria-labelledby="settings-heading">
+            <div class="card">
+              <div class="section-head">
+                <div>
+                  <h2 id="settings-heading">Hosted Backend &amp; Single-Session Auth</h2>
+                  <p>Connect to an HTTPS hosted backend (server-side Basic LLM + quotas) or stay in Synthetic Sandbox.</p>
+                </div>
               </div>
+              <form id="backend-form" class="stack">
+                <label class="field">Backend API URL (HTTPS only, or blank for Synthetic Sandbox)
+                  <input id="backend-url" type="url" placeholder="Enter HTTPS backend URL (blank = Synthetic Sandbox)">
+                </label>
+                <div class="row">
+                  <button type="submit" class="sm primary">Connect Backend</button>
+                  <button id="use-sandbox-btn" type="button" class="sm">Use Synthetic Sandbox</button>
+                </div>
+              </form>
+              <div id="session-badge" class="alert alert-warn">Not signed in.</div>
+              <form id="login-form" class="stack">
+                <label class="field">User ID
+                  <input id="user-id" type="text" autocomplete="username" placeholder="res_demo_01" required>
+                </label>
+                <label class="field">Pilot Passcode
+                  <input id="passcode" type="password" autocomplete="current-password" placeholder="synthetic-resident-pass" required>
+                </label>
+                <div class="row">
+                  <button type="submit" class="navy" style="flex:1">Sign In</button>
+                  <button id="logout-btn" type="button" disabled>Sign Out</button>
+                </div>
+              </form>
             </div>
-            <div class="row">
-              <button id="gen-synth-sheet-btn" type="button" class="sm" disabled>Generate Synthetic Case Sheet PNG</button>
-            </div>
-            <form id="capture-form" class="stack">
-              <div class="dropzone">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                <label class="field" style="width:100%;align-items:center">
-                  <span>Select synthetic clinical page photo</span>
-                  <input id="page-file" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" required>
-                </label>
-                <span class="muted" style="font-size:11px">PNG, JPG, WEBP · Processed strictly in-browser / loopback</span>
-              </div>
-              <img id="page-preview" class="preview-img" alt="Selected page preview" hidden>
-              <label class="field">Synthetic Candidate Field (optional)
-                <input id="cand-field" type="text" placeholder="e.g. lab.hemoglobin">
-              </label>
-              <label class="field">Verbatim Transcription (optional)
-                <input id="cand-text" type="text" placeholder="e.g. Hb 9.4 g/dL">
-              </label>
-              <div class="form-grid">
-                <label class="field">Page Region (nullable)
-                  <input id="cand-region" type="text" placeholder="e.g. row 2">
-                </label>
-                <label class="field">Date As Written
-                  <input id="cand-date" type="text" placeholder="e.g. 12/01">
-                </label>
-              </div>
-              <button type="submit" id="capture-submit" class="primary" disabled>Prepare &amp; Queue UNVERIFIED Page</button>
-            </form>
-            <div id="capture-msg" class="muted" role="status"></div>
-          </section>
 
-          <!-- Hash-Chained Audit Trail -->
-          <section class="card" aria-labelledby="audit-heading">
-            <div class="section-head">
-              <div>
-                <h2 id="audit-heading">Audit Trail</h2>
-                <p>Hash-chained IDs &amp; hashes only (zero PHI).</p>
+            <div class="card" aria-labelledby="audit-heading">
+              <div class="section-head">
+                <div>
+                  <h2 id="audit-heading">Hash-Chained Audit Trail</h2>
+                  <p>IDs &amp; SHA-256 hashes only (zero PHI).</p>
+                </div>
+                <span id="audit-chain-badge" class="badge badge-warn">Not Loaded</span>
               </div>
-              <span id="audit-chain-badge" class="badge badge-warn">Not Loaded</span>
+              <ul id="audit-list" class="audit-list">
+                <li class="muted">Sign in as Clinician or Auditor to inspect hash-chained audit events.</li>
+              </ul>
             </div>
-            <ul id="audit-list" class="audit-list">
-              <li class="muted">Sign in as Clinician or Auditor to inspect hash-chained audit events.</li>
-            </ul>
           </section>
-        </aside>
+        </div>
       </div>
     </main>
   </div>
 </div>
+
+<!-- Persistent Smartphone Portrait Bottom Navigation -->
+<nav class="bottom-nav" aria-label="Mobile navigation">
+  <button type="button" class="bnav-btn" data-tab="queue" aria-current="page">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/></svg>
+    <span>Queue</span>
+  </button>
+  <button type="button" class="bnav-btn" data-tab="capture">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+    <span>Capture</span>
+  </button>
+  <button type="button" class="bnav-btn" data-tab="verify">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+    <span>Verify</span>
+    <span id="bnav-unverified" class="bnav-pill tabular" hidden>0</span>
+  </button>
+  <button type="button" class="bnav-btn" data-tab="draft">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+    <span>Draft</span>
+  </button>
+  <button type="button" class="bnav-btn" data-tab="settings">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+    <span>Settings</span>
+  </button>
+</nav>
 
 <script>
 (function () {
   "use strict";
 
   const state = {
-    mode: "detecting", // "server" | "sandbox"
+    mode: "sandbox", // "server" | "sandbox"
+    apiBase: "",
     token: null,
     user: null,
     encounters: [],
     encounterId: null,
-    filter: "all"
+    filter: "all",
+    activeTab: "queue"
   };
 
   const $ = (id) => document.getElementById(id);
   const htmlEl = document.documentElement;
+
+  // Register app-shell-only Service Worker (never caches /api/ or clinical records)
+  if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")) {
+    navigator.serviceWorker.register("./frontend/sw.js").catch(() => {});
+  }
 
   function applyTheme(isDark) {
     htmlEl.classList.toggle("dark", isDark);
@@ -538,6 +565,7 @@ tbody tr.selected{background:var(--accent-bg)}
   }
   if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) applyTheme(true);
   $("theme-toggle-btn").addEventListener("click", () => applyTheme(!htmlEl.classList.contains("dark")));
+  $("mobile-theme-btn").addEventListener("click", () => applyTheme(!htmlEl.classList.contains("dark")));
   document.addEventListener("keydown", (e) => {
     if (e.altKey && (e.key === "t" || e.key === "T")) {
       e.preventDefault();
@@ -552,9 +580,20 @@ tbody tr.selected{background:var(--accent-bg)}
   $("open-sidebar-btn").addEventListener("click", () => setDrawer(true));
   $("close-sidebar-btn").addEventListener("click", () => setDrawer(false));
   $("mobile-backdrop").addEventListener("click", () => setDrawer(false));
-  $("focus-capture-btn").addEventListener("click", () => {
-    $("capture-panel").scrollIntoView({ behavior: "smooth", block: "start" });
-    $("page-file").focus();
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    ["queue", "capture", "verify", "draft", "settings"].forEach((t) => {
+      const el = $("pane-" + t);
+      if (el) el.classList.toggle("active", t === tab);
+    });
+    document.querySelectorAll(".bnav-btn").forEach((btn) => {
+      if (btn.getAttribute("data-tab") === tab) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+  }
+  document.querySelectorAll(".bnav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
   });
 
   function setAlert(el, cls, text) {
@@ -569,13 +608,37 @@ tbody tr.selected{background:var(--accent-bg)}
     return span;
   }
 
+  // Live Lumina KNOW safety rules (from docs/proposals/lumina_know_specs_v1.json)
+  function scanLuminaKnowSafety(text) {
+    const s = String(text || "");
+    const flags = [];
+    if (/\b\d+(?:\.\d+)?\s*(?:U|IU)\b|\b\d+u\b/.test(s)) flags.push("KNOW-ABBR-001: Error-prone U/IU — confirm 'units' not zero");
+    if (/(?:\u00b5g|\bug\b)/i.test(s)) flags.push("KNOW-ABBR-002: Verify µg/ug ('mcg') vs mg (1000x risk)");
+    if (/\b\d+\.0+\s*(?:mg|mcg|g|ml|mL|U)\b|(?<!\d)\.\d+\s*(?:mg|mcg|g|ml|mL|U)\b/i.test(s)) flags.push("KNOW-ABBR-003: Trailing zero / naked decimal — verify decimal point");
+    if (/\b(?:MS|MSO4|MgSO4|QD|QOD)\b/.test(s)) flags.push("KNOW-ABBR-004: Ambiguous/error-prone shorthand — verify verbatim");
+    if (/\bOD\b/.test(s)) flags.push("KNOW-IND-001: 'OD' (once daily vs right eye) — confirm clinical context");
+    return flags;
+  }
+
+  function validateBackendUrl(raw) {
+    const trimmed = String(raw || "").trim().replace(/\/+$/, "");
+    if (!trimmed) return "";
+    let u;
+    try { u = new URL(trimmed); } catch { throw new Error("Invalid URL format"); }
+    const isLoop = u.hostname === "127.0.0.1" || u.hostname === "localhost";
+    if (u.protocol !== "https:" && !(u.protocol === "http:" && isLoop)) {
+      throw new Error("Remote hosted backends MUST use HTTPS (plain HTTP refused outside loopback)");
+    }
+    if (u.username || u.password) throw new Error("Embedded URL credentials refused");
+    return trimmed;
+  }
+
   async function sha256Hex(input) {
     const bytes = input instanceof Uint8Array ? input : new TextEncoder().encode(String(input));
     if (window.crypto && window.crypto.subtle) {
       const buf = await window.crypto.subtle.digest("SHA-256", bytes);
       return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
     }
-    // Deterministic non-crypto fallback only for non-secure file:// contexts where subtle is absent
     let h1 = 0x811c9dc5, h2 = 0x01000193;
     for (let i = 0; i < bytes.length; i++) {
       h1 = Math.imul(h1 ^ bytes[i], 0x01000193) >>> 0;
@@ -584,10 +647,7 @@ tbody tr.selected{background:var(--accent-bg)}
     return (h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0")).repeat(4);
   }
 
-  // =========================================================================
-  // In-Browser Synthetic Development Sandbox (activates on GitHub Pages / static)
-  // Zero network calls, zero browser storage, 100% synthetic opaque IDs only.
-  // =========================================================================
+  // In-memory Synthetic Development Sandbox (zero network, zero browser storage)
   function createSyntheticSandbox() {
     const accounts = {
       res_demo_01: { user_id: "res_demo_01", passcode: "synthetic-resident-pass", institution: "HOSP_SYNTH_A", roles: ["resident"] },
@@ -608,76 +668,50 @@ tbody tr.selected{background:var(--accent-bg)}
         encounter_id: "SYNTH-MED-001",
         institution: "HOSP_SYNTH_A",
         assigned: new Set(["res_demo_01", "clin_demo_01"]),
-        pages: [
-          {
-            page_number: 1,
+        pages: [{
+          page_number: 1,
+          source_sha256: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          width: 840, height: 1120, status: "IDENTITY_REVIEW_REQUIRED", warnings: ["SYNTHETIC_FIXTURE_SAMPLE"], promoted_indices: [],
+          extraction: {
             source_sha256: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            width: 840,
-            height: 1120,
-            status: "IDENTITY_REVIEW_REQUIRED",
-            warnings: ["SYNTHETIC_FIXTURE_SAMPLE"],
-            promoted_indices: [],
-            extraction: {
-              source_sha256: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
-              encounter_id: "SYNTH-MED-001",
-              candidates: [
-                { field: "patient.sex", transcription: "female", region: "page:0;bbox_norm:0.08,0.05,0.35,0.08", date_as_written: null, status: "UNVERIFIED" },
-                { field: "lab.hemoglobin", transcription: "9.4 g/dL", region: null, date_as_written: "12/01", status: "UNVERIFIED" },
-                { field: "medication.ceftriaxone", transcription: "Inj. Ceftriaxone 1 g IV BD [ORDER]", region: "page:0;bbox_norm:0.08,0.56,0.68,0.61", date_as_written: "12/01", status: "UNVERIFIED" }
-              ]
-            }
+            encounter_id: "SYNTH-MED-001",
+            candidates: [
+              { field: "medication.insulin", transcription: "Inj. Regular Insulin 6 U SC TDS", region: "page:0;bbox_norm:0.08,0.44,0.72,0.49", date_as_written: "12/01", status: "UNVERIFIED" },
+              { field: "lab.hemoglobin", transcription: "9.4 g/dL", region: null, date_as_written: "12/01", status: "UNVERIFIED" },
+              { field: "medication.haloperidol", transcription: "Inj. Haloperidol .5 mg IM SOS", region: "page:0;bbox_norm:0.08,0.58,0.70,0.62", date_as_written: "12/01", status: "UNVERIFIED" }
+            ]
           }
-        ],
-        facts: [],
-        quarantined: []
+        }],
+        facts: [], quarantined: []
       },
       "SYNTH-OBG-002": {
         encounter_id: "SYNTH-OBG-002",
         institution: "HOSP_SYNTH_A",
         assigned: new Set(["res_demo_01", "clin_demo_01"]),
-        pages: [
-          {
-            page_number: 1,
+        pages: [{
+          page_number: 1,
+          source_sha256: "b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1",
+          width: 840, height: 1120, status: "IDENTITY_REVIEW_REQUIRED", warnings: ["LOW_CONTRAST"], promoted_indices: [],
+          extraction: {
             source_sha256: "b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1",
-            width: 840,
-            height: 1120,
-            status: "IDENTITY_REVIEW_REQUIRED",
-            warnings: ["LOW_CONTRAST"],
-            promoted_indices: [],
-            extraction: {
-              source_sha256: "b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1",
-              encounter_id: "SYNTH-OBG-002",
-              candidates: [
-                { field: "procedure.tubectomy_status", transcription: "done", region: "page:0;bbox_norm:0.10,0.32,0.55,0.36", date_as_written: "04/01", status: "UNVERIFIED" },
-                { field: "procedure.tubectomy_status", transcription: "not done", region: "page:0;bbox_norm:0.10,0.64,0.55,0.68", date_as_written: "05/01", status: "UNVERIFIED" }
-              ]
-            }
+            encounter_id: "SYNTH-OBG-002",
+            candidates: [
+              { field: "procedure.tubectomy_status", transcription: "done", region: "page:0;bbox_norm:0.10,0.32,0.55,0.36", date_as_written: "04/01", status: "UNVERIFIED" },
+              { field: "procedure.tubectomy_status", transcription: "not done", region: "page:0;bbox_norm:0.10,0.64,0.55,0.68", date_as_written: "05/01", status: "UNVERIFIED" }
+            ]
           }
-        ],
-        facts: [],
-        quarantined: []
+        }],
+        facts: [], quarantined: []
       },
       "SYNTH-ICU-003": {
-        encounter_id: "SYNTH-ICU-003",
-        institution: "HOSP_SYNTH_A",
-        assigned: new Set(["res_demo_01", "clin_demo_01"]),
-        pages: [],
-        facts: [],
-        quarantined: []
+        encounter_id: "SYNTH-ICU-003", institution: "HOSP_SYNTH_A", assigned: new Set(["res_demo_01", "clin_demo_01"]),
+        pages: [], facts: [], quarantined: []
       }
     };
 
     async function appendAudit(actor, action, encounter, detail) {
       const prev = auditEntries.length ? auditEntries[auditEntries.length - 1].hash : "0".repeat(64);
-      const entry = {
-        seq: auditEntries.length,
-        timestamp: new Date().toISOString(),
-        actor,
-        action,
-        encounter,
-        detail: detail || {},
-        prev_hash: prev
-      };
+      const entry = { seq: auditEntries.length, timestamp: new Date().toISOString(), actor, action, encounter, detail: detail || {}, prev_hash: prev };
       entry.hash = await sha256Hex(JSON.stringify(entry));
       auditEntries.push(entry);
     }
@@ -685,8 +719,7 @@ tbody tr.selected{background:var(--accent-bg)}
     function requireAuth(token, action, encObj) {
       const sess = token ? tokenToSession.get(token) : null;
       if (!sess) throw new Error("SESSION_INACTIVE");
-      const allowed = sess.roles.some((r) => rolePerms[r] && rolePerms[r].has(action));
-      if (!allowed) throw new Error("ROLE_NOT_PERMITTED");
+      if (!sess.roles.some((r) => rolePerms[r] && rolePerms[r].has(action))) throw new Error("ROLE_NOT_PERMITTED");
       if (encObj) {
         if (encObj.institution !== sess.institution) throw new Error("WRONG_INSTITUTION");
         if (!sess.roles.includes("auditor") && !encObj.assigned.has(sess.user_id)) throw new Error("NOT_ASSIGNED");
@@ -708,12 +741,11 @@ tbody tr.selected{background:var(--accent-bg)}
       for (const [k, vals] of Object.entries(groups)) {
         if (vals.size > 1) blocking.push({ code: "CONFLICT", target: k });
       }
-      const evidence_hash = await sha256Hex(JSON.stringify(enc.facts));
       return {
         encounter: enc.encounter_id,
         facts: enc.facts,
         blocking_flags: blocking,
-        evidence_hash,
+        evidence_hash: await sha256Hex(JSON.stringify(enc.facts)),
         ready_for_clinician_review: blocking.length === 0 && enc.facts.length > 0,
         status: "DRAFT_ONLY",
         final_export_allowed: false
@@ -726,10 +758,7 @@ tbody tr.selected{background:var(--accent-bg)}
         if (!acc || acc.passcode !== body.passcode) throw new Error("INVALID_CREDENTIALS");
         let revoked = false;
         const oldTok = sessionsByUser.get(acc.user_id);
-        if (oldTok) {
-          tokenToSession.delete(oldTok);
-          revoked = true;
-        }
+        if (oldTok) { tokenToSession.delete(oldTok); revoked = true; }
         const tok = "synth-" + await sha256Hex(acc.user_id + ":" + Date.now() + ":" + Math.random());
         const sess = { token: tok, user_id: acc.user_id, institution: acc.institution, roles: [...acc.roles] };
         sessionsByUser.set(acc.user_id, tok);
@@ -747,16 +776,12 @@ tbody tr.selected{background:var(--accent-bg)}
       }
       if (method === "GET" && path === "/api/v1/encounters") {
         const sess = requireAuth(token, "view");
-        const list = Object.values(encounters)
-          .filter((e) => e.institution === sess.institution && (sess.roles.includes("auditor") || e.assigned.has(sess.user_id)))
-          .map((e) => ({
-            encounter_id: e.encounter_id,
-            institution: e.institution,
-            page_count: e.pages.length,
-            verified_fact_count: e.facts.length,
-            quarantined_count: e.quarantined.length
-          }));
-        return { encounters: list, final_export_allowed: false };
+        return {
+          encounters: Object.values(encounters)
+            .filter((e) => e.institution === sess.institution && (sess.roles.includes("auditor") || e.assigned.has(sess.user_id)))
+            .map((e) => ({ encounter_id: e.encounter_id, institution: e.institution, page_count: e.pages.length, verified_fact_count: e.facts.length, quarantined_count: e.quarantined.length })),
+          final_export_allowed: false
+        };
       }
       if (method === "GET" && path === "/api/v1/audit") {
         requireAuth(token, "view_audit");
@@ -764,9 +789,7 @@ tbody tr.selected{background:var(--accent-bg)}
       }
       const m = path.match(/^\/api\/v1\/encounters\/([^/]+)\/(pages|verify|draft|export)$/);
       if (!m) throw new Error("NOT_FOUND");
-      const encId = decodeURIComponent(m[1]);
-      const sub = m[2];
-      const enc = encounters[encId];
+      const encId = decodeURIComponent(m[1]), sub = m[2], enc = encounters[encId];
       if (!enc) throw new Error("ENCOUNTER_NOT_FOUND");
 
       if (method === "GET" && sub === "pages") {
@@ -784,22 +807,12 @@ tbody tr.selected{background:var(--accent-bg)}
           return { requested_encounter: encId, source_sha256: digest, status: "EXACT_DUPLICATE", final_export_allowed: false };
         }
         const cands = (body.manual_candidates || []).map((c) => ({
-          field: c.field,
-          transcription: c.transcription || "",
-          region: c.region || null,
-          date_as_written: c.date_as_written || null,
-          status: "UNVERIFIED"
+          field: c.field, transcription: c.transcription || "", region: c.region || null, date_as_written: c.date_as_written || null, status: "UNVERIFIED"
         }));
         const page = {
-          page_number: enc.pages.length + 1,
-          source_sha256: digest,
-          width: body._width || 840,
-          height: body._height || 1120,
-          warnings: body._warnings || [],
-          status: "IDENTITY_REVIEW_REQUIRED",
-          promoted_indices: [],
-          extraction: { source_sha256: digest, encounter_id: encId, candidates: cands },
-          final_export_allowed: false
+          page_number: enc.pages.length + 1, source_sha256: digest, width: 840, height: 1120, warnings: [],
+          status: "IDENTITY_REVIEW_REQUIRED", promoted_indices: [],
+          extraction: { source_sha256: digest, encounter_id: encId, candidates: cands }, final_export_allowed: false
         };
         enc.pages.push(page);
         await appendAudit(sess.user_id, "page_captured", encId, { source_sha256: digest });
@@ -815,18 +828,12 @@ tbody tr.selected{background:var(--accent-bg)}
           await appendAudit(sess.user_id, "candidate_quarantined", encId, { source_sha256: body.source_sha256, reason: "IDENTITY_MISMATCH" });
           return q;
         }
-        if (!body.region || !String(body.region).trim()) throw new Error("Region is unknown; human reviewer must specify source region");
+        if (!body.region || !String(body.region).trim()) throw new Error("Region unknown; reviewer must locate source region");
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.clinical_date || ""))) throw new Error("Valid ISO clinical_date (YYYY-MM-DD) required");
         const fact = {
-          id: body.fact_id,
-          encounter: encId,
-          field: body.field,
-          value: body.value,
-          source: "sha256:" + body.source_sha256,
-          page: body.page,
-          region: String(body.region).trim(),
-          clinical_date: body.clinical_date,
-          verified_by: sess.user_id
+          id: body.fact_id, encounter: encId, field: body.field, value: body.value,
+          source: "sha256:" + body.source_sha256, page: body.page, region: String(body.region).trim(),
+          clinical_date: body.clinical_date, verified_by: sess.user_id
         };
         enc.facts.push(fact);
         if (!page.promoted_indices.includes(body.candidate_index)) page.promoted_indices.push(body.candidate_index);
@@ -834,9 +841,9 @@ tbody tr.selected{background:var(--accent-bg)}
         return { status: "VERIFIED", fact, final_export_allowed: false };
       }
       if (method === "GET" && sub === "draft") {
-        const sess = requireAuth(token, "draft", enc);
+        requireAuth(token, "draft", enc);
         const draft = await buildDraft(enc);
-        await appendAudit(sess.user_id, "draft_generated", encId, { evidence_hash: draft.evidence_hash });
+        await appendAudit(tokenToSession.get(token).user_id, "draft_generated", encId, { evidence_hash: draft.evidence_hash });
         return draft;
       }
       if (method === "POST" && sub === "export") {
@@ -851,9 +858,7 @@ tbody tr.selected{background:var(--accent-bg)}
   const sandboxApi = createSyntheticSandbox();
 
   async function api(method, path, body) {
-    if (state.mode === "sandbox") {
-      return sandboxApi(method, path, body || {}, state.token);
-    }
+    if (state.mode === "sandbox") return sandboxApi(method, path, body || {}, state.token);
     const headers = { "Accept": "application/json" };
     if (state.token) headers["Authorization"] = "Bearer " + state.token;
     const init = { method, headers, credentials: "omit", cache: "no-store" };
@@ -861,7 +866,7 @@ tbody tr.selected{background:var(--accent-bg)}
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(body);
     }
-    const resp = await fetch(path, init);
+    const resp = await fetch(state.apiBase + path, init);
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || ("HTTP " + resp.status));
     return data;
@@ -874,98 +879,120 @@ tbody tr.selected{background:var(--accent-bg)}
     $("capture-submit").disabled = !authed || !state.encounterId;
     $("gen-synth-sheet-btn").disabled = !authed || !state.encounterId;
     $("test-export-block-btn").disabled = !authed || !state.encounterId;
-    $("export-btn").disabled = true; // Permanently blocked in BUILD stage
+    $("export-btn").disabled = true;
+    $("quick-start-bar").hidden = authed;
+    $("active-enc-pill").textContent = authed
+      ? (state.encounterId ? state.encounterId + " · " + state.user.user_id : state.user.user_id + " (no assigned encounter)")
+      : "Signed out · Tap Resident or Clinician above";
+  }
+
+  function updateOnlineBadge() {
+    const b = $("conn-badge");
+    if (state.mode === "server") {
+      b.className = "badge badge-ok";
+      b.textContent = navigator.onLine ? "Hosted API" : "Offline";
+    } else {
+      b.className = "badge badge-accent";
+      b.textContent = "Sandbox";
+    }
+  }
+  window.addEventListener("online", updateOnlineBadge);
+  window.addEventListener("offline", updateOnlineBadge);
+
+  async function connectServer(baseUrl) {
+    const safeUrl = validateBackendUrl(baseUrl);
+    const resp = await fetch(safeUrl + "/api/v1/health", { cache: "no-store" });
+    if (!resp.ok) throw new Error("Health check failed (HTTP " + resp.status + ")");
+    const h = await resp.json();
+    state.mode = "server";
+    state.apiBase = safeUrl;
+    $("unit-sub").textContent = (safeUrl || "Loopback") + " · BUILD";
+    setAlert($("server-status"), "alert-ok", "Connected to backend (" + h.version + ") · Stage: " + h.stage + " · Export: BLOCKED");
+    updateOnlineBadge();
   }
 
   async function detectRuntime() {
-    const box = $("server-status");
-    const isLoopback = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
-    if (isLoopback && window.location.protocol !== "file:") {
-      try {
-        const resp = await fetch("/api/v1/health", { cache: "no-store" });
-        if (resp.ok) {
-          const h = await resp.json();
-          state.mode = "server";
-          $("unit-sub").textContent = "Live Loopback API · BUILD Stage";
-          setAlert(box, "alert-ok", "Connected to live loopback server (" + h.version + ") · Stage: " + h.stage + " · Offline-only: TRUE · Export: BLOCKED");
-          return;
-        }
-      } catch {}
+    const isLoop = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
+    if (isLoop && window.location.protocol !== "file:") {
+      try { await connectServer(""); return; } catch {}
     }
     state.mode = "sandbox";
-    $("unit-sub").textContent = "GitHub Pages Synthetic Sandbox";
-    setAlert(
-      box,
-      "alert-ok",
-      "Running in Interactive GitHub Pages Synthetic Sandbox (100% in-browser, zero uploads, zero browser storage). Click 'Resident' or 'Clinician (Audit)' under Single-Session Auth to test all workflows."
-    );
+    state.apiBase = "";
+    $("unit-sub").textContent = "Mobile PWA Sandbox (Synthetic)";
+    setAlert($("server-status"), "alert-ok", "Mobile PWA Synthetic Sandbox active (zero uploads, installable via Add to Home Screen). Configure an HTTPS hosted LLM backend anytime under Settings.");
+    updateOnlineBadge();
   }
 
-  function renderEncounterTable() {
-    const tbody = $("encounter-rows");
-    tbody.replaceChildren();
-    const query = ($("dashboard-search").value || "").trim().toLowerCase();
-
+  function renderEncounterList() {
+    const list = $("encounter-list");
+    list.replaceChildren();
+    const q = ($("dashboard-search").value || "").trim().toLowerCase();
     const filtered = state.encounters.filter((enc) => {
       if (state.filter === "quarantined" && enc.quarantined_count === 0) return false;
       if (state.filter === "pending" && enc.verified_fact_count > 0 && enc.quarantined_count === 0) return false;
-      if (query && !(enc.encounter_id.toLowerCase().includes(query) || enc.institution.toLowerCase().includes(query))) return false;
+      if (q && !(enc.encounter_id.toLowerCase().includes(q) || enc.institution.toLowerCase().includes(q))) return false;
       return true;
     });
-
     $("kpi-encounters").textContent = String(state.encounters.length);
-    $("nav-enc-count").textContent = String(state.encounters.length);
 
     if (!filtered.length) {
-      const tr = document.createElement("tr");
-      const td = document.createElement("td");
-      td.colSpan = 5;
-      td.className = "muted";
-      td.textContent = state.token ? "No matching assigned encounters." : "Sign in (or click Resident / Clinician quick login) to load synthetic encounters.";
-      tr.append(td);
-      tbody.append(tr);
+      const p = document.createElement("p");
+      p.className = "muted";
+      p.textContent = state.token ? "No matching assigned encounters." : "Sign in to load assigned synthetic encounters.";
+      list.append(p);
       return;
     }
 
     for (const enc of filtered) {
-      const tr = document.createElement("tr");
-      if (enc.encounter_id === state.encounterId) tr.className = "selected";
+      const card = document.createElement("div");
+      card.className = "enc-card" + (enc.encounter_id === state.encounterId ? " selected" : "");
 
-      const tdId = document.createElement("td");
-      const strong = document.createElement("div");
-      strong.className = "mono";
-      strong.style.fontWeight = "600";
-      strong.textContent = enc.encounter_id;
-      tdId.append(strong);
+      const top = document.createElement("div");
+      top.className = "section-head";
+      const idEl = document.createElement("strong");
+      idEl.className = "mono";
+      idEl.textContent = enc.encounter_id;
+      const badge = enc.quarantined_count > 0
+        ? makeBadge(enc.quarantined_count + " Quarantined", "badge-crit")
+        : enc.verified_fact_count > 0
+          ? makeBadge("Draft In Progress", "badge-ok")
+          : makeBadge("Review Required", "badge-warn");
+      top.append(idEl, badge);
 
-      const tdInst = document.createElement("td");
-      tdInst.textContent = enc.institution;
+      const meta = document.createElement("div");
+      meta.className = "muted tabular";
+      meta.style.fontSize = "12px";
+      meta.textContent = enc.institution + " · " + enc.page_count + " page(s) · " + enc.verified_fact_count + " verified";
 
-      const tdCounts = document.createElement("td");
-      tdCounts.className = "tabular";
-      tdCounts.textContent = enc.page_count + " page(s) · " + enc.verified_fact_count + " verified";
-
-      const tdState = document.createElement("td");
-      if (enc.quarantined_count > 0) tdState.append(makeBadge(enc.quarantined_count + " Quarantined", "badge-crit"));
-      else if (enc.verified_fact_count > 0) tdState.append(makeBadge("Draft In Progress", "badge-ok"));
-      else tdState.append(makeBadge("Review Required", "badge-warn"));
-
-      const tdAct = document.createElement("td");
-      tdAct.style.textAlign = "right";
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "sm";
-      btn.textContent = enc.encounter_id === state.encounterId ? "Selected" : "Verify Evidence";
-      btn.addEventListener("click", async () => {
+      const actions = document.createElement("div");
+      actions.className = "row";
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "sm primary";
+      openBtn.textContent = "Verify Queue";
+      openBtn.addEventListener("click", async () => {
         state.encounterId = enc.encounter_id;
-        renderEncounterTable();
+        renderEncounterList();
         updateControls();
         await refreshEncounter();
+        switchTab("verify");
       });
-      tdAct.append(btn);
 
-      tr.append(tdId, tdInst, tdCounts, tdState, tdAct);
-      tbody.append(tr);
+      const capBtn = document.createElement("button");
+      capBtn.type = "button";
+      capBtn.className = "sm";
+      capBtn.textContent = "Capture Page";
+      capBtn.addEventListener("click", async () => {
+        state.encounterId = enc.encounter_id;
+        renderEncounterList();
+        updateControls();
+        await refreshEncounter();
+        switchTab("capture");
+      });
+
+      actions.append(openBtn, capBtn);
+      card.append(top, meta, actions);
+      list.append(card);
     }
   }
 
@@ -979,7 +1006,7 @@ tbody tr.selected{background:var(--accent-bg)}
     if (!state.encounterId || !state.encounters.some((e) => e.encounter_id === state.encounterId)) {
       state.encounterId = state.encounters.length ? state.encounters[0].encounter_id : null;
     }
-    renderEncounterTable();
+    renderEncounterList();
     updateControls();
     if (state.encounterId) await refreshEncounter();
     else await loadAudit();
@@ -1013,12 +1040,12 @@ tbody tr.selected{background:var(--accent-bg)}
       for (const e of recent) {
         const li = document.createElement("li");
         const left = document.createElement("div");
-        const title = document.createElement("div");
-        title.textContent = e.actor + " · " + e.action;
-        const meta = document.createElement("div");
-        meta.className = "mono muted";
-        meta.textContent = e.encounter + " · #" + e.seq + " · " + e.hash.slice(0, 10);
-        left.append(title, meta);
+        const t = document.createElement("div");
+        t.textContent = e.actor + " · " + e.action;
+        const m = document.createElement("div");
+        m.className = "mono muted";
+        m.textContent = e.encounter + " · #" + e.seq + " · " + e.hash.slice(0, 10);
+        left.append(t, m);
         const ts = document.createElement("span");
         ts.className = "mono muted";
         ts.textContent = (e.timestamp || "").slice(11, 19);
@@ -1051,19 +1078,21 @@ tbody tr.selected{background:var(--accent-bg)}
     container.replaceChildren();
     $("kpi-pages").textContent = String((data.pages || []).length);
 
-    let unverifiedCount = 0;
-    for (const page of data.pages || []) {
-      const promotedSet = new Set(page.promoted_indices || []);
-      const cands = (page.extraction && page.extraction.candidates) || [];
-      cands.forEach((_, i) => { if (!promotedSet.has(i)) unverifiedCount += 1; });
+    let unverified = 0;
+    for (const p of data.pages || []) {
+      const prom = new Set(p.promoted_indices || []);
+      ((p.extraction && p.extraction.candidates) || []).forEach((_, i) => { if (!prom.has(i)) unverified += 1; });
     }
-    $("kpi-unverified").textContent = String(unverifiedCount);
-    $("nav-unverified-badge").textContent = String(unverifiedCount);
+    $("kpi-unverified").textContent = String(unverified);
+    $("nav-unverified-badge").textContent = String(unverified);
+    const bPill = $("bnav-unverified");
+    bPill.textContent = String(unverified);
+    bPill.hidden = unverified === 0;
 
     if (!data.pages || !data.pages.length) {
       const p = document.createElement("p");
       p.className = "muted";
-      p.textContent = "No pages captured for " + data.encounter_id + " yet. Click 'Generate Synthetic Case Sheet PNG' or upload a synthetic photo.";
+      p.textContent = "No pages captured for " + data.encounter_id + " yet. Tap Capture to photograph or generate a synthetic sheet.";
       container.append(p);
       return;
     }
@@ -1075,205 +1104,142 @@ tbody tr.selected{background:var(--accent-bg)}
       const head = document.createElement("div");
       head.className = "section-head";
       const title = document.createElement("strong");
-      title.textContent = "Page " + page.page_number + " · " + page.width + "x" + page.height + " px";
+      title.textContent = "Page " + page.page_number + " · " + page.width + "x" + page.height;
       head.append(title, makeBadge(page.status, "badge-warn"));
 
       const hashLine = document.createElement("div");
       hashLine.className = "mono muted";
-      hashLine.textContent = "source_sha256: " + page.source_sha256;
+      hashLine.textContent = "sha256: " + page.source_sha256.slice(0, 24) + "...";
       card.append(head, hashLine);
 
       if (page.warnings && page.warnings.length) {
-        const warn = document.createElement("div");
-        warn.className = "alert alert-warn";
-        warn.textContent = "Quality warnings: " + page.warnings.join(", ");
-        card.append(warn);
+        const w = document.createElement("div");
+        w.className = "alert alert-warn";
+        w.textContent = "Quality warnings: " + page.warnings.join(", ");
+        card.append(w);
       }
 
-      const promotedSet = new Set(page.promoted_indices || []);
-      const candidates = (page.extraction && page.extraction.candidates) || [];
-      if (!candidates.length) {
-        const empty = document.createElement("div");
-        empty.className = "muted";
-        empty.textContent = "No extracted candidates queued on this page.";
-        card.append(empty);
-      }
-
-      candidates.forEach((cand, idx) => {
+      const prom = new Set(page.promoted_indices || []);
+      const cands = (page.extraction && page.extraction.candidates) || [];
+      cands.forEach((cand, idx) => {
         const cBox = document.createElement("div");
         cBox.className = "card";
+        const isProm = prom.has(idx);
 
         const cHead = document.createElement("div");
         cHead.className = "section-head";
         const cTitle = document.createElement("strong");
         cTitle.textContent = cand.field + " — \"" + cand.transcription + "\"";
-        const isPromoted = promotedSet.has(idx);
-        cHead.append(cTitle, makeBadge(isPromoted ? "VERIFIED & PROMOTED" : cand.status, isPromoted ? "badge-ok" : "badge-warn"));
+        cHead.append(cTitle, makeBadge(isProm ? "VERIFIED" : cand.status, isProm ? "badge-ok" : "badge-warn"));
+        cBox.append(cHead);
+
+        // Live Lumina KNOW safety warnings from NotebookLM spec
+        const knowFlags = scanLuminaKnowSafety(cand.transcription);
+        for (const kf of knowFlags) {
+          const kb = document.createElement("div");
+          kb.className = "alert alert-crit";
+          kb.textContent = kf;
+          cBox.append(kb);
+        }
 
         const cMeta = document.createElement("div");
         cMeta.className = "muted";
-        cMeta.textContent = "Region: " + (cand.region === null ? "[unknown — reviewer must locate]" : cand.region) +
-          " · Date as written: " + (cand.date_as_written === null ? "[none]" : cand.date_as_written);
-        cBox.append(cHead, cMeta);
+        cMeta.style.fontSize = "12px";
+        cMeta.textContent = "Region: " + (cand.region === null ? "[unknown — enter manually]" : cand.region) +
+          " · Written date: " + (cand.date_as_written === null ? "[none]" : cand.date_as_written);
+        cBox.append(cMeta);
 
-        if (!isPromoted) {
+        if (!isProm) {
           const form = document.createElement("form");
           form.className = "form-grid";
+          const mkF = (lbl, inp) => { const l = document.createElement("label"); l.className = "field"; l.textContent = lbl; l.append(inp); return l; };
 
-          const mkField = (labelText, inputEl) => {
-            const lbl = document.createElement("label");
-            lbl.className = "field";
-            lbl.textContent = labelText;
-            lbl.append(inputEl);
-            return lbl;
-          };
+          const encIn = document.createElement("input"); encIn.value = data.encounter_id; encIn.required = true;
+          const valIn = document.createElement("input"); valIn.value = cand.transcription; valIn.required = true;
+          const regIn = document.createElement("input"); regIn.value = cand.region || ""; regIn.placeholder = "Required page region"; regIn.required = true;
+          const dateIn = document.createElement("input"); dateIn.type = "date"; dateIn.value = "2026-01-12"; dateIn.required = true;
 
-          const encIn = document.createElement("input");
-          encIn.value = data.encounter_id;
-          encIn.required = true;
+          const acts = document.createElement("div");
+          acts.className = "row";
+          acts.style.gridColumn = "1 / -1";
+          const vBtn = document.createElement("button"); vBtn.type = "submit"; vBtn.className = "primary"; vBtn.style.flex = "1"; vBtn.textContent = "Verify & Promote";
+          const qBtn = document.createElement("button"); qBtn.type = "button"; qBtn.className = "danger"; qBtn.textContent = "Quarantine";
+          acts.append(vBtn, qBtn);
 
-          const valIn = document.createElement("input");
-          valIn.value = cand.transcription;
-          valIn.required = true;
-
-          const regIn = document.createElement("input");
-          regIn.value = cand.region || "";
-          regIn.placeholder = "Required page region";
-          regIn.required = true;
-
-          const dateIn = document.createElement("input");
-          dateIn.type = "date";
-          dateIn.value = "2026-01-12";
-          dateIn.required = true;
-
-          const actions = document.createElement("div");
-          actions.className = "row";
-          actions.style.gridColumn = "1 / -1";
-          const verifyBtn = document.createElement("button");
-          verifyBtn.type = "submit";
-          verifyBtn.className = "primary";
-          verifyBtn.textContent = "Verify & Promote Fact";
-
-          const quarBtn = document.createElement("button");
-          quarBtn.type = "button";
-          quarBtn.className = "danger";
-          quarBtn.textContent = "Quarantine Wrong Patient";
-
-          actions.append(verifyBtn, quarBtn);
-          form.append(
-            mkField("Confirm Encounter ID", encIn),
-            mkField("Verified Clinical Value", valIn),
-            mkField("Verified Source Region", regIn),
-            mkField("Reviewer-Confirmed ISO Date", dateIn),
-            actions
-          );
-
+          form.append(mkF("Confirm Encounter ID", encIn), mkF("Verified Clinical Value", valIn), mkF("Verified Source Region", regIn), mkF("Confirmed ISO Date", dateIn), acts);
           form.addEventListener("submit", async (ev) => {
             ev.preventDefault();
             try {
               await api("POST", "/api/v1/encounters/" + encodeURIComponent(data.encounter_id) + "/verify", {
-                source_sha256: page.source_sha256,
-                candidate_index: idx,
-                fact_id: "f-" + page.page_number + "-" + idx + "-" + Date.now(),
-                confirmed_encounter: encIn.value.trim(),
-                page: page.page_number,
-                field: cand.field,
-                value: valIn.value.trim(),
-                clinical_date: dateIn.value,
-                region: regIn.value.trim()
+                source_sha256: page.source_sha256, candidate_index: idx, fact_id: "f-" + page.page_number + "-" + idx + "-" + Date.now(),
+                confirmed_encounter: encIn.value.trim(), page: page.page_number, field: cand.field,
+                value: valIn.value.trim(), clinical_date: dateIn.value, region: regIn.value.trim()
               });
               await loadEncounters();
             } catch (err) {
               setAlert($("capture-msg"), "alert-crit", "Verification rejected: " + err.message);
             }
           });
-
-          quarBtn.addEventListener("click", async () => {
+          qBtn.addEventListener("click", async () => {
             try {
               await api("POST", "/api/v1/encounters/" + encodeURIComponent(data.encounter_id) + "/verify", {
-                source_sha256: page.source_sha256,
-                candidate_index: idx,
-                fact_id: "q-" + page.page_number + "-" + idx,
-                confirmed_encounter: "WRONG-PATIENT-QUARANTINE",
-                page: page.page_number,
-                field: cand.field,
-                value: valIn.value.trim(),
-                clinical_date: "2026-01-01",
-                region: regIn.value.trim() || "quarantine"
+                source_sha256: page.source_sha256, candidate_index: idx, fact_id: "q-" + page.page_number + "-" + idx,
+                confirmed_encounter: "WRONG-PATIENT-QUARANTINE", page: page.page_number, field: cand.field,
+                value: valIn.value.trim(), clinical_date: "2026-01-01", region: regIn.value.trim() || "quarantine"
               });
               await loadEncounters();
             } catch (err) {
               setAlert($("capture-msg"), "alert-crit", "Quarantine failed: " + err.message);
             }
           });
-
           cBox.append(form);
         }
         card.append(cBox);
       });
-
       container.append(card);
     }
 
     if (data.quarantined && data.quarantined.length) {
       const qBox = document.createElement("div");
       qBox.className = "alert alert-crit";
-      qBox.textContent = "Quarantined identity mismatches (" + data.quarantined.length + "): isolated and excluded from encounter draft.";
+      qBox.textContent = "Quarantined identity mismatches (" + data.quarantined.length + "): isolated and excluded from draft.";
       container.append(qBox);
     }
   }
 
   function renderDraft(draft) {
-    const flagsEl = $("draft-flags");
-    const metaEl = $("draft-meta");
-    const factsEl = $("draft-facts");
-    flagsEl.replaceChildren();
-    factsEl.replaceChildren();
-
+    const flagsEl = $("draft-flags"), metaEl = $("draft-meta"), factsEl = $("draft-facts");
+    flagsEl.replaceChildren(); factsEl.replaceChildren();
     const factCount = (draft.facts || []).length;
     const flagCount = (draft.blocking_flags || []).length;
     $("kpi-verified").textContent = String(factCount);
     const fBadge = $("kpi-flags-badge");
     fBadge.className = "badge " + (flagCount > 0 ? "badge-crit" : "badge-ok");
-    fBadge.textContent = flagCount + " Blocking Flag" + (flagCount === 1 ? "" : "s");
+    fBadge.textContent = flagCount + " Flag" + (flagCount === 1 ? "" : "s");
 
-    metaEl.textContent = "Status: " + draft.status + " · evidence_hash: " + draft.evidence_hash +
-      " · Ready for review: " + String(draft.ready_for_clinician_review) + " · final_export_allowed: FALSE";
-
+    metaEl.textContent = "Status: " + draft.status + " · evidence_hash: " + draft.evidence_hash.slice(0, 20) + "... · export_allowed: FALSE";
     if (flagCount > 0) {
       for (const fl of draft.blocking_flags) {
-        const div = document.createElement("div");
-        div.className = "alert alert-crit";
-        div.textContent = "CRITICAL DISCREPANCY (" + fl.code + "): " + fl.target;
-        flagsEl.append(div);
+        const d = document.createElement("div"); d.className = "alert alert-crit";
+        d.textContent = "CRITICAL DISCREPANCY (" + fl.code + "): " + fl.target;
+        flagsEl.append(d);
       }
     } else if (factCount > 0) {
-      const ok = document.createElement("div");
-      ok.className = "alert alert-ok";
-      ok.textContent = "Zero blocking ledger flags. Ready for treating clinician review (clinical export stays blocked in BUILD stage).";
+      const ok = document.createElement("div"); ok.className = "alert alert-ok";
+      ok.textContent = "Zero blocking ledger flags. Ready for treating clinician sign-off (export stays blocked in BUILD).";
       flagsEl.append(ok);
     }
-
     if (!factCount) {
-      const p = document.createElement("p");
-      p.className = "muted";
-      p.textContent = "[Not documented in verified evidence]";
-      factsEl.append(p);
-      return;
+      const p = document.createElement("p"); p.className = "muted"; p.textContent = "[Not documented in verified evidence]";
+      factsEl.append(p); return;
     }
-
     for (const f of draft.facts) {
-      const card = document.createElement("div");
-      card.className = "card-subtle";
-      const head = document.createElement("div");
-      head.className = "section-head";
-      const main = document.createElement("strong");
-      main.textContent = f.field + ": " + JSON.stringify(f.value);
+      const card = document.createElement("div"); card.className = "card-subtle";
+      const head = document.createElement("div"); head.className = "section-head";
+      const main = document.createElement("strong"); main.textContent = f.field + ": " + JSON.stringify(f.value);
       head.append(main, makeBadge("Verified by " + f.verified_by, "badge-ok"));
-
-      const prov = document.createElement("div");
-      prov.className = "mono muted";
-      prov.textContent = "id=" + f.id + " · date=" + f.clinical_date + " · page=" + f.page + " · region=" + f.region + " · source=" + f.source;
+      const prov = document.createElement("div"); prov.className = "mono muted";
+      prov.textContent = "date=" + f.clinical_date + " · page=" + f.page + " · region=" + f.region + " · " + f.source.slice(0, 22) + "...";
       card.append(head, prov);
       factsEl.append(card);
     }
@@ -1290,151 +1256,123 @@ tbody tr.selected{background:var(--accent-bg)}
       $("user-name").textContent = res.user_id;
       $("user-role").textContent = res.roles.join(", ") + " · " + res.institution;
       $("unit-name").textContent = res.institution;
-      setAlert(
-        $("session-badge"),
-        "alert-ok",
-        "Signed in as " + res.user_id + " (" + res.roles.join(", ") + ")" +
-          (res.revoked_previous_session ? " · Previous session revoked." : "")
-      );
+      setAlert($("session-badge"), "alert-ok", "Signed in as " + res.user_id + " (" + res.roles.join(", ") + ")" + (res.revoked_previous_session ? " · Prior session revoked." : ""));
       await loadEncounters();
     } catch (err) {
       setAlert($("session-badge"), "alert-crit", "Sign-in refused: " + err.message);
     }
   }
 
-  $("login-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    doLogin($("user-id").value.trim(), $("passcode").value);
-  });
-
+  $("login-form").addEventListener("submit", (e) => { e.preventDefault(); doLogin($("user-id").value.trim(), $("passcode").value); });
   document.querySelectorAll(".quick-login-btn").forEach((btn) => {
     btn.addEventListener("click", () => doLogin(btn.getAttribute("data-user"), btn.getAttribute("data-pass")));
   });
 
+  $("backend-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await connectServer($("backend-url").value);
+      state.token = null; state.user = null; state.encounters = []; state.encounterId = null;
+      renderEncounterList(); updateControls();
+    } catch (err) {
+      setAlert($("server-status"), "alert-crit", "Backend rejected/unreachable: " + err.message);
+    }
+  });
+
+  $("use-sandbox-btn").addEventListener("click", () => {
+    $("backend-url").value = "";
+    state.mode = "sandbox"; state.apiBase = ""; state.token = null; state.user = null; state.encounters = []; state.encounterId = null;
+    detectRuntime(); renderEncounterList(); updateControls();
+  });
+
   $("logout-btn").addEventListener("click", async () => {
     try { await api("DELETE", "/api/v1/auth/session"); } catch {}
-    state.token = null;
-    state.user = null;
-    state.encounters = [];
-    state.encounterId = null;
-    $("user-avatar").textContent = "--";
-    $("user-name").textContent = "Signed Out";
-    $("user-role").textContent = "Single-session auth required";
-    $("unit-name").textContent = "Local Pilot Workspace";
-    $("pages-list").replaceChildren();
-    $("draft-facts").replaceChildren();
-    $("draft-flags").replaceChildren();
-    $("draft-meta").textContent = "";
-    $("export-msg").textContent = "";
-    $("kpi-pages").textContent = "0";
-    $("kpi-unverified").textContent = "0";
-    $("kpi-verified").textContent = "0";
-    $("nav-unverified-badge").textContent = "0";
+    state.token = null; state.user = null; state.encounters = []; state.encounterId = null;
+    $("user-avatar").textContent = "--"; $("user-name").textContent = "Signed Out"; $("user-role").textContent = "Single-session auth required";
+    $("pages-list").replaceChildren(); $("draft-facts").replaceChildren(); $("draft-flags").replaceChildren(); $("draft-meta").textContent = ""; $("export-msg").textContent = "";
+    $("kpi-pages").textContent = "0"; $("kpi-unverified").textContent = "0"; $("kpi-verified").textContent = "0"; $("nav-unverified-badge").textContent = "0"; $("bnav-unverified").hidden = true;
     setAlert($("session-badge"), "alert-warn", "Signed out. Active session revoked.");
-    renderEncounterTable();
-    await loadAudit();
-    updateControls();
+    renderEncounterList(); await loadAudit(); updateControls();
   });
 
   $("test-export-block-btn").addEventListener("click", async () => {
     if (!state.encounterId) return;
-    try {
-      await api("POST", "/api/v1/encounters/" + encodeURIComponent(state.encounterId) + "/export", {});
-    } catch (err) {
-      setAlert($("export-msg"), "alert-crit", "Verified export block: " + err.message);
-      await loadAudit();
-    }
+    try { await api("POST", "/api/v1/encounters/" + encodeURIComponent(state.encounterId) + "/export", {}); }
+    catch (err) { setAlert($("export-msg"), "alert-crit", "Verified export block: " + err.message); await loadAudit(); }
   });
 
   $("gen-synth-sheet-btn").addEventListener("click", async () => {
     if (!state.encounterId) return;
     const canvas = document.createElement("canvas");
-    canvas.width = 840;
-    canvas.height = 1120;
+    canvas.width = 840; canvas.height = 1120;
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#F8FAFC";
-    ctx.fillRect(0, 0, 840, 1120);
-    ctx.strokeStyle = "#0F172A";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(32, 32, 776, 80);
-    ctx.fillStyle = "#0F172A";
-    ctx.font = "bold 22px sans-serif";
-    ctx.fillText("SYNTHETIC CASE SHEET · " + state.encounterId + " · NO REAL PHI", 50, 80);
+    ctx.fillStyle = "#F8FAFC"; ctx.fillRect(0, 0, 840, 1120);
+    ctx.strokeStyle = "#0F172A"; ctx.lineWidth = 3; ctx.strokeRect(32, 32, 776, 80);
+    ctx.fillStyle = "#0F172A"; ctx.font = "bold 22px sans-serif";
+    ctx.fillText("SYNTHETIC SHEET · " + state.encounterId + " · NO REAL PHI", 50, 80);
     ctx.font = "18px monospace";
-    ctx.fillText("No h/o chest pain; denies hemoptysis", 50, 180);
+    ctx.fillText("Tab. Levothyroxine 50 ug OD (test KNOW-ABBR-002 / KNOW-IND-001)", 50, 180);
     ctx.fillText("Lab: Serum Creatinine 1.9 mg/dL (Ref 0.7 - 1.3)", 50, 240);
-    ctx.fillText("Order: Inj. Ceftriaxone 1 g IV BD x 5 days", 50, 300);
-
     const dataUrl = canvas.toDataURL("image/png");
-    const b64 = dataUrl.split(",")[1];
-    $("page-preview").src = dataUrl;
-    $("page-preview").hidden = false;
-
+    $("page-preview").src = dataUrl; $("page-preview").hidden = false;
     try {
       const res = await api("POST", "/api/v1/encounters/" + encodeURIComponent(state.encounterId) + "/pages", {
-        image_base64: b64,
+        image_base64: dataUrl.split(",")[1],
         manual_candidates: [
-          { field: "lab.creatinine", transcription: "1.9 mg/dL", region: "page:0;bbox_norm:0.06,0.20,0.72,0.23", date_as_written: "12/01", status: "UNVERIFIED" },
-          { field: "symptom.chest_pain", transcription: "No h/o chest pain", region: "page:0;bbox_norm:0.06,0.14,0.62,0.18", date_as_written: null, status: "UNVERIFIED" }
+          { field: "medication.levothyroxine", transcription: "Tab. Levothyroxine 50 ug OD", region: "page:0;bbox_norm:0.06,0.14,0.78,0.18", date_as_written: "12/01", status: "UNVERIFIED" },
+          { field: "lab.creatinine", transcription: "1.9 mg/dL", region: "page:0;bbox_norm:0.06,0.20,0.72,0.23", date_as_written: "12/01", status: "UNVERIFIED" }
         ]
       });
       setAlert($("capture-msg"), "alert-ok", "Synthetic page processed: " + res.status + " (sha256=" + res.source_sha256.slice(0, 12) + ")");
       await loadEncounters();
-    } catch (err) {
-      setAlert($("capture-msg"), "alert-crit", "Synthetic capture failed: " + err.message);
-    }
+      switchTab("verify");
+    } catch (err) { setAlert($("capture-msg"), "alert-crit", "Capture failed: " + err.message); }
   });
 
   document.querySelectorAll(".queue-filter-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.filter = btn.getAttribute("data-filter") || "all";
       document.querySelectorAll(".queue-filter-btn").forEach((b) => b.setAttribute("aria-selected", b === btn ? "true" : "false"));
-      renderEncounterTable();
+      renderEncounterList();
     });
   });
 
-  $("dashboard-search").addEventListener("input", renderEncounterTable);
+  $("dashboard-search").addEventListener("input", renderEncounterList);
   $("refresh-btn").addEventListener("click", loadEncounters);
-
   $("page-file").addEventListener("change", (e) => {
-    const file = e.target.files[0];
-    const img = $("page-preview");
-    if (!file) { img.hidden = true; return; }
-    img.src = URL.createObjectURL(file);
-    img.hidden = false;
+    const f = e.target.files[0];
+    if (!f) { $("page-preview").hidden = true; return; }
+    $("page-preview").src = URL.createObjectURL(f); $("page-preview").hidden = false;
   });
 
   $("capture-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const file = $("page-file").files[0];
-    if (!file || !state.encounterId) return;
+    const files = Array.from($("page-file").files || []);
+    if (!files.length || !state.encounterId) return;
     try {
-      const buf = new Uint8Array(await file.arrayBuffer());
-      let binary = "";
-      for (let i = 0; i < buf.length; i++) binary += String.fromCharCode(buf[i]);
-      const payload = { image_base64: btoa(binary) };
-
-      const field = $("cand-field").value.trim();
-      const text = $("cand-text").value.trim();
-      if (field) {
-        payload.manual_candidates = [{
-          field: field,
-          transcription: text,
-          region: $("cand-region").value.trim() || null,
-          date_as_written: $("cand-date").value.trim() || null,
-          status: "UNVERIFIED"
-        }];
+      let lastRes = null;
+      for (const file of files) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+        const payload = { image_base64: btoa(bin) };
+        const field = $("cand-field").value.trim();
+        if (field) {
+          payload.manual_candidates = [{
+            field, transcription: $("cand-text").value.trim(),
+            region: $("cand-region").value.trim() || null, date_as_written: $("cand-date").value.trim() || null, status: "UNVERIFIED"
+          }];
+        }
+        lastRes = await api("POST", "/api/v1/encounters/" + encodeURIComponent(state.encounterId) + "/pages", payload);
       }
-
-      const res = await api("POST", "/api/v1/encounters/" + encodeURIComponent(state.encounterId) + "/pages", payload);
-      setAlert($("capture-msg"), "alert-ok", "Page processed: " + res.status + " (" + res.source_sha256.slice(0, 12) + ")");
-      $("capture-form").reset();
-      $("page-preview").hidden = true;
+      setAlert($("capture-msg"), "alert-ok", files.length + " page(s) processed · Latest: " + lastRes.status + " (" + lastRes.source_sha256.slice(0, 12) + ")");
+      $("capture-form").reset(); $("page-preview").hidden = true;
       await loadEncounters();
-    } catch (err) {
-      setAlert($("capture-msg"), "alert-crit", "Page capture failed: " + err.message);
-    }
+      switchTab("verify");
+    } catch (err) { setAlert($("capture-msg"), "alert-crit", "Page capture failed: " + err.message); }
   });
+
+  window.__LUMINA_WORKBENCH__ = { scanLuminaKnowSafety, validateBackendUrl };
 
   updateControls();
   detectRuntime();
