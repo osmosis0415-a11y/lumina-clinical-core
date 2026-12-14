@@ -11,7 +11,7 @@ from datetime import date
 from dsa.access_control import require
 from contracts.ai_gateway_v1 import Scope
 from dsa.multimodal_extraction import validate_source
-from dsa.source_review import review_source,known_from_facts
+from dsa.source_review import review_source,known_from_facts,_identity_key,_identity
 from dsa.florence_clinical import explicit_identity
 
 MAX_PAGES=50
@@ -69,7 +69,10 @@ def build_transcript(principal,record,registry,sources,*,facts=(),retired=()):
             flags=list(c["flags"])
             if report["document_status"]=="QUARANTINED":flags.append("QUARANTINED_DOCUMENT")
             identity=explicit_identity(raw)
-            if identity:identities.setdefault(identity[0],set()).add(identity[1])
+            if identity is None:
+                key=_identity_key(candidate["field"])
+                if key and raw.strip() and "[unreadable]" not in raw.casefold():identity=(key,raw)
+            if identity:identities.setdefault(identity[0],set()).add(_identity(identity[1]))
             rows.append({"id":source.sha256+":"+str(c["index"]),"source_sha256":source.sha256,"page":c["page"],
                 "index":c["index"],"text":raw,"date_as_written":candidate["date_as_written"],
                 "field_hint":candidate["field"],"anchors":copy.deepcopy(evidence["anchors"][c["index"]]),
@@ -140,6 +143,7 @@ def validate_and_repair(transcript,proposals):
     Strictly compare all proposal fields to canonical source-derived rows.
     This is an internal trusted-worker contract, not a permissive external API.
     """
+    if not isinstance(transcript,dict) or transcript.get("digest")!=_digest({k:v for k,v in transcript.items() if k!="digest"}):raise ValueError("TRANSCRIPT_DIGEST_MISMATCH")
     if not isinstance(proposals,dict) or set(proposals)!={"narrative","labs"}:raise ValueError("INVALID_PROPOSAL_ENVELOPE")
     expected={"narrative":_narrative(transcript["rows"]),"labs":_labs(transcript["rows"])}
     repaired=[];result={}
