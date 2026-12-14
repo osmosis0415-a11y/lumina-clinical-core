@@ -5,6 +5,7 @@ Pixel-support heuristics are not proof that text matches the source.
 All rows are generic transcription, never inferred typed clinical facts.
 """
 import io
+from contextvars import ContextVar
 import math
 import re
 from hashlib import sha256
@@ -18,6 +19,12 @@ MODEL_REVISION=MODELS["florence"][1]
 OCR_FIELD="progress.ocr_line"
 MAX_PIXELS=2_000_000
 MAX_BYTES=48*1024*1024
+# Server-local progress only; never exposes page text or candidate content.
+PAGE_PROGRESS=ContextVar("florence_page_progress",default=None)
+
+def emit_progress(page,state):
+    observer=PAGE_PROGRESS.get()
+    if observer is not None:observer(page,state)
 
 def clinical_flags(text):
     flags=["OCR_SOURCE_REREAD_REQUIRED"]
@@ -94,26 +101,33 @@ class FlorenceTransport:
             if sha256(p["bytes"]).hexdigest()!=p["sha256"]:raise ValueError("DERIVATIVE_HASH_MISMATCH")
             out={"page":p["page"],"sha256":p["sha256"],"state":"ABSTAINED","candidates":[]}
             pages.append(out)
-            pixels,original=prepare_pixels(p["bytes"])
-            if original.size!=(p["width"],p["height"]):raise ValueError("DERIVATIVE_SIZE_MISMATCH")
-            if pixels is None or spent>=budget:continue
-            cap=min(512,budget-spent)
-            rows,raw,truncated,tokens=self.recognize(pixels,cap)
-            if type(tokens) is not int or not 0<=tokens<=cap:raise ValueError("INVALID_TOKEN_COUNT")
-            spent+=tokens
-            if truncated or not isinstance(rows,list) or not rows or len(rows)>200:continue
-            candidates=[]
-            for row in rows:
-                if not isinstance(row,dict) or set(row)!={"text","bbox"}:break
-                text=row["text"]; box=row["bbox"]
-                if not isinstance(text,str) or not text.strip() or len(text)>4000 or not supported_region(original,box):break
-                # Preserve exact output including spaces/decimals; no auto correction.
-                if re.fullmatch(r"\[unreadable\][.!]?",text.strip(),re.I):break
-                unc="PARTIAL" if "[unreadable]" in text else "READABLE"
-                candidates.append({"field":OCR_FIELD,"transcription":text,"region":"Florence OCR region",
-                    "date_as_written":None,"uncertainty":unc,"bbox":box})
-            else:
-                out.update(state="COMPLETED",candidates=candidates)
+            emit_progress(p["page"],"PROCESSING")
+            try:
+                pixels,original=prepare_pixels(p["bytes"])
+                if original.size!=(p["width"],p["height"]):raise ValueError("DERIVATIVE_SIZE_MISMATCH")
+                if pixels is None or spent>=budget:continue
+                cap=min(512,budget-spent)
+                rows,raw,truncated,tokens=self.recognize(pixels,cap)
+                if type(tokens) is not int or not 0<=tokens<=cap:raise ValueError("INVALID_TOKEN_COUNT")
+                spent+=tokens
+                if truncated or not isinstance(rows,list) or not rows or len(rows)>200:continue
+                candidates=[]
+                for row in rows:
+                    if not isinstance(row,dict) or set(row)!={"text","bbox"}:break
+                    text=row["text"]; box=row["bbox"]
+                    if not isinstance(text,str) or not text.strip() or len(text)>4000 or not supported_region(original,box):break
+                    # Preserve exact output including spaces/decimals; no auto correction.
+                    if re.fullmatch(r"\[unreadable\][.!]?",text.strip(),re.I):break
+                    unc="PARTIAL" if "[unreadable]" in text else "READABLE"
+                    candidates.append({"field":OCR_FIELD,"transcription":text,"region":"Florence OCR region",
+                        "date_as_written":None,"uncertainty":unc,"bbox":box})
+                else:
+                    out.update(state="COMPLETED",candidates=candidates)
+            except Exception:
+                out["state"]="FAILED"
+                raise
+            finally:
+                emit_progress(p["page"],out["state"])
         return {"tokens":spent,"pages":pages}
 
 def local_adapter(directory):

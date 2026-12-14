@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contracts.ai_gateway_v1 import validate_result
 from dsa.ai_gateway import NotDispatched
 from dsa.document_vision_models import OfflineModel,MODELS
-from dsa.florence_clinical import MODEL_ID,MODEL_REVISION,FlorenceTransport
+from dsa.florence_clinical import MODEL_ID,MODEL_REVISION,FlorenceTransport,emit_progress
 from dsa.multimodal_extraction import MultimodalAdapter,validate_source,PROMPT
 from dsa.hybrid_recognition import plan_recognition,preview_local_page
 
@@ -79,7 +79,9 @@ class TurboAdapter(MultimodalAdapter):
             if key in self._cache:
                 _,result,_=self._cache[key];self._cache.move_to_end(key);self._hits+=1
                 out=copy.deepcopy(result);out["job_id"]=request.job_id
-                return validate_result(request,out,authorized_scope=request.scope,approved_model=model)
+                checked=validate_result(request,out,authorized_scope=request.scope,approved_model=model)
+                for p in source.pages:emit_progress(p.number,"CACHED")
+                return checked
             if key in self._pending or not self._slots.acquire(blocking=False):
                 # No model invocation: existing gateway retry state machine handles backpressure.
                 raise NotDispatched()
