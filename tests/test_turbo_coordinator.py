@@ -1,3 +1,4 @@
+import io
 import tempfile
 import threading
 import unittest
@@ -11,6 +12,7 @@ from dsa.source_ingestion import ingest_source
 from dsa.turbo_engine import TurboAdapter
 from dsa.turbo_coordinator import TurboCoordinator
 from test_florence_clinical import picture,output
+from PIL import Image
 
 class CoordinatorTests(unittest.TestCase):
     def setUp(self):
@@ -105,3 +107,38 @@ class CoordinatorTests(unittest.TestCase):
         blank=ingest_source(self.user,self.record,self.reg,picture(True),"image/png")
         with self.assertRaises(ValueError):self.execute(c,source=blank)
         with self.assertRaises(LookupError):self.execute(c,user=self.other)
+
+    def test_two_residents_retry_only_proven_no_dispatch(self):
+        entered=threading.Event();release=threading.Event()
+        def blocking(raw,cap):
+            self.calls+=1;entered.set()
+            if not release.wait(5):raise RuntimeError("test deadline")
+            return output()
+        c=self.build(blocking)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            future=pool.submit(self.execute,c)
+            try:
+                self.assertTrue(entered.wait(5))
+                pending=self.execute(c,"b",user=self.other)
+                self.assertEqual(pending["progress"]["state"],"RETRY_PENDING")
+                self.assertTrue(pending["progress"]["retry_allowed"])
+                self.assertEqual(self.gateway.store.get("demo","b")["state"],"RESERVED")
+                self.assertEqual(self.calls,1)
+            finally:release.set()
+            self.assertEqual(future.result()["progress"]["state"],"COMPLETED")
+        done=self.execute(c,"b",user=self.other)
+        self.assertEqual(done["progress"]["state"],"COMPLETED")
+        self.assertEqual(done["progress"]["pages"],{1:"CACHED"})
+        self.assertEqual(self.calls,1)
+
+    def test_partial_multipage_source_cannot_promote(self):
+        first=Image.open(io.BytesIO(picture())).convert("RGB")
+        second=Image.open(io.BytesIO(picture(True))).convert("RGB")
+        buf=io.BytesIO();first.save(buf,format="PDF",save_all=True,append_images=[second])
+        source=ingest_source(self.user,self.record,self.reg,buf.getvalue(),"application/pdf")
+        c=self.build()
+        result=c.execute(self.user,self.record,source,job_id="pdf",idempotency_key="pdf",max_tokens=1024)
+        self.assertEqual(result["progress"]["pages"],{1:"COMPLETED",2:"ABSTAINED"})
+        self.assertEqual(result["progress"]["state"],"ABSTAINED")
+        self.assertIsNone(result["result"]["result"]["evidence"])
+        self.assertFalse(result["progress"]["promotion_allowed"])
