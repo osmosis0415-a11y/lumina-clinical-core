@@ -27,12 +27,17 @@ def main():
             r["status"]="MEASURED"
             results[engine]=r
         except (OSError,ValueError,KeyError,TypeError) as exc:
-            results[engine]={"status":"NOT_RUN","reason":type(exc).__name__}
+            exit_path=root/(engine+"-exit-code.txt")
+            exit_code=exit_path.read_text().strip() if exit_path.is_file() else None
+            reason="TIMEOUT" if exit_code=="124" else "WORKER_FAILED" if exit_code not in (None,"0") else type(exc).__name__
+            results[engine]={"status":"NOT_RUN","reason":reason,"worker_exit_code":exit_code}
     matched=all(r["status"]=="MEASURED" for r in results.values())
     blockers=["INDEPENDENT_LABELED_HANDWRITING_NOT_EVALUATED","CLINICAL_FIELD_EXTRACTION_NOT_VALIDATED"]
     if not matched:blockers.append("MATCHED_INFERENCE_INCOMPLETE")
-    if matched and any(r["incomplete_pages"] for r in results.values()):blockers.append("INVALID_OR_TRUNCATED_PAGES")
-    if matched and any(r["overall"]["numeric_missing"] or r["overall"]["numeric_extra"] for r in results.values()):blockers.append("NUMERIC_TOKEN_MISMATCHES")
+    measured=[r for r in results.values() if r["status"]=="MEASURED"]
+    if any(r["incomplete_pages"] for r in measured):blockers.append("INVALID_OR_TRUNCATED_PAGES")
+    if any(r["overall"]["numeric_missing"] or r["overall"]["numeric_extra"] for r in measured):blockers.append("NUMERIC_TOKEN_MISMATCHES")
+    if any(r["overall"]["blank_hallucinations"] for r in measured):blockers.append("BLANK_PAGE_HALLUCINATION")
     report={"measurement":"GENERATED_FULL_PAGE_TRANSCRIPTION_ONLY","matched_comparison":matched,"results":results,
             "B04_eligible":False,"blockers":blockers,"clinical_release_allowed":False}
     (root/"comparison.json").write_text(json.dumps(report,indent=2,allow_nan=False))
@@ -41,7 +46,7 @@ def main():
       "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for e,r in results.items():
         if r["status"]!="MEASURED":
-            lines.append(f"| {e} | NOT_RUN | — | — | — | — | — | — | — | — |")
+            lines.append(f"| {e} | NOT_RUN ({r['reason']}) | — | — | — | — | — | — | — | — |")
         else:
             m=r["overall"];g=m["grounded_exact_recall"]
             g="NOT_SUPPORTED" if g is None else f"{g:.2%}"
