@@ -211,7 +211,15 @@ def _deterministic(section, reconciled, timeline):
     if section == "discharge_medications":
         return _discharge_claims(reconciled)
     if section == "investigations":
-        return _investigation_claims(reconciled.get("investigations", {"rows": []}))
+        claims = _investigation_claims(reconciled.get("investigations", {"rows": []}))
+        # The date/unit grid and observation reconciliation group differently.
+        # Surface remaining conflicts without assigning dates or choosing values.
+        surfaced = {frozenset(c.evidence_ids) for c in claims if c.kind == "conflict"}
+        for obs in reconciled["observations"]:
+            if (obs["field"].startswith(INVESTIGATION_NAMESPACES) and obs["status"] in ("CONFLICT", "MULTIPLE_VALUES")
+                    and frozenset(obs["evidence_ids"]) not in surfaced):
+                claims.append(_conflict_claim(section, obs))
+        return claims
     if section == "hospital_course":
         return _course_claims(reconciled, timeline)
     out = []

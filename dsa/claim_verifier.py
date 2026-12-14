@@ -255,8 +255,14 @@ def verify(document, facts, reconciled=None, entailment=None):
         if all(f.assertion == "absent" for f in cited) and not _NEG.search(text):
             add("NEGATION_DROPPED", ref, text)
         neg_text = text
+        if section == "investigations" and any(
+                f.field.startswith(INVESTIGATION_NAMESPACES) and f.clinical_date is None
+                and not (isinstance(f.value, dict) and (f.value.get("collected") or f.value.get("reported")))
+                for f in cited):
+            # Only the renderer's exact metadata marker, not arbitrary clinical negation.
+            neg_text = neg_text.replace(" (date not documented)", "")
         if any(f.assertion == "uncertain" for f in cited):
-            neg_text = re.sub(r"\bnot confirmed\b", " ", text, flags=re.I)  # hedge on a suspected item, not a negation
+            neg_text = re.sub(r"\bnot confirmed\b", " ", neg_text, flags=re.I)  # hedge on a suspected item, not a negation
         if _NEG.search(neg_text) and not any(f.assertion == "absent" for f in cited) and not _NEG.search(value_text):
             add("NEGATION_INTRODUCED", ref, text)
         if any(f.assertion == "uncertain" for f in cited) and not _UNC.search(text):
