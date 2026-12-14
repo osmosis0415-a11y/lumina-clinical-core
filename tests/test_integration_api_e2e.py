@@ -1,9 +1,19 @@
 """End-to-end live loopback HTTP server + API client integration tests."""
 from io import BytesIO
+from pathlib import Path
+import sys
 import threading
 import time
 import unittest
 import urllib.request
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+import integration as _int_pkg
+_int_dir = str(_REPO_ROOT / "integration")
+if _int_dir not in getattr(_int_pkg, "__path__", []):
+    _int_pkg.__path__.append(_int_dir)
 
 from PIL import Image
 

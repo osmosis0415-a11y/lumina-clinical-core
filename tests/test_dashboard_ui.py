@@ -11,7 +11,7 @@ from dsa.quality_gate import WEIGHTS, assess_quality
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 UI_FILES = (
-    REPO_ROOT / "index.html",
+    REPO_ROOT / "frontend" / "index.html",
     REPO_ROOT / "benchmark-dashboard.html",
     REPO_ROOT / "clinical-workbench.html",
 )

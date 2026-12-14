@@ -182,7 +182,7 @@ tbody tr:last-child td{border-bottom:none}
       </div>
 
       <nav class="nav" aria-label="Primary navigation">
-        <a href="./index.html">
+        <a href="./frontend/index.html">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
           <span>Development Hub</span>
         </a>
@@ -392,7 +392,7 @@ tbody tr:last-child td{border-bottom:none}
   function validateBenchmarkRun(r) {
     if (!r || typeof r !== "object") return false;
     const t = r.totals;
-    if (r.schema !== 1) return false;
+    if (r.schema !== 1 && r.schema !== 2) return false;
     if (typeof r.version !== "string" || !r.version.trim()) return false;
     if (typeof r.timestamp !== "string" || !r.timestamp.trim()) return false;
     if (typeof r.reference_hash !== "string" || !/^[a-f0-9]{64}$/.test(r.reference_hash)) return false;
@@ -405,6 +405,9 @@ tbody tr:last-child td{border-bottom:none}
   }
 
   function computePrecision(run) {
+    if (typeof run.precision === "number" && Number.isFinite(run.precision) && run.precision >= 0 && run.precision <= 1) {
+      return run.precision;
+    }
     const t = run.totals;
     const emitted = t.correct + t.incorrect + run.unexpected_predictions;
     if (emitted === 0) return 0;

@@ -467,8 +467,14 @@ class _LuminaRequestHandler(BaseHTTPRequestHandler):
         self._send_bytes(status, body, "application/json; charset=utf-8")
 
     def _send_html_file(self, filename: str) -> None:
-        target = (self.server.static_root / filename).resolve()
-        if target.parent != self.server.static_root.resolve() or not target.is_file():
+        root = self.server.static_root.resolve()
+        target = (root / filename).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "NOT_FOUND"})
+            return
+        if not target.is_file():
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "NOT_FOUND"})
             return
         self._send_bytes(HTTPStatus.OK, target.read_bytes(), "text/html; charset=utf-8")
@@ -515,8 +521,8 @@ class _LuminaRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
-        if path in {"/index.html", "/hub"}:
-            self._send_html_file("index.html")
+        if path in {"/frontend", "/frontend/", "/frontend/index.html", "/hub"}:
+            self._send_html_file("frontend/index.html")
             return
         if path in {"/", "/workbench", "/clinical-workbench.html"}:
             self._send_html_file("clinical-workbench.html")
