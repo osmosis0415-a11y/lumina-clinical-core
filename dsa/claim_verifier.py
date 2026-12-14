@@ -231,7 +231,7 @@ def verify(document, facts, reconciled=None, entailment=None):
                 add("DATE_MISMATCH", ref, token)
         stripped = _DATE.sub(" ", stripped)
         if kind == "conflict":
-            if set(ids) not in conflict_groups:
+            if set(ids) not in conflict_groups or len(ids) != len(set(ids)):
                 add("CONFLICT_CLAIM_INVALID", ref, "Conflict claim does not match a reconciled conflict")
             allowed |= {n for i in ids for n in _numbers(i)}
             extra = _numbers(stripped) - allowed
@@ -282,7 +282,8 @@ def verify(document, facts, reconciled=None, entailment=None):
                 add("UNCITED_MEDICATION", ref, name)
 
     for group in conflict_groups:
-        if not any(c["kind"] == "conflict" and group <= set(c["evidence_ids"]) for c in document["claims"]):
+        if not any(c["kind"] == "conflict" and group == set(c["evidence_ids"])
+                   and len(c["evidence_ids"]) == len(group) for c in document["claims"]):
             add("CONFLICT_NOT_SURFACED", None, ", ".join(sorted(group)))
     for f in usable:
         if f.id not in cited_all and not f.field.startswith(("encounter.", "patient.")):
