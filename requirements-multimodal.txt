@@ -1,0 +1,8 @@
+# Reproducible minimal runtime requirements for Lumina Clinical Multimodal Engine (Phase A1)
+# Removed unnecessary heavy dependencies from original Gemini archive:
+#   - opencv-python (removed; replaced with pure Pillow + stdlib)
+#   - numpy (removed; replaced with exact pure-Python 3x3 homogeneous geometry)
+#   - pydantic (removed; replaced with strict stdlib frozen dataclasses)
+#   - jsonschema (removed; replaced with strict zero-dependency schema validator)
+# Compatible with .github/workflows/clinical-foundation.yml (Pillow>=11,<13) and local Pillow 13.
+Pillow>=11.0.0,<14.0.0
