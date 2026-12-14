@@ -29,15 +29,18 @@ def florence_rows(parsed,size):
     return out
 
 class OfflineModel:
-    def __init__(self,engine,directory):
+    def __init__(self,engine,directory,*,cpu_threads=1):
+        if type(cpu_threads) is not int or not 1<=cpu_threads<=4:
+            raise ValueError("INVALID_CPU_THREADS")
         self.engine=engine
+        self.cpu_threads=cpu_threads
         self.files=manifest(directory)
         if self.files.get("model.safetensors")!=MODELS[engine][2]:raise ValueError("PINNED_WEIGHT_MISMATCH")
         os.environ["HF_HUB_OFFLINE"]="1"
         os.environ["TRANSFORMERS_OFFLINE"]="1"
         import torch
         import transformers
-        torch.set_num_threads(1)
+        torch.set_num_threads(cpu_threads)
         torch.manual_seed(0)
         self.torch=torch
         self.versions={"torch":torch.__version__,"transformers":transformers.__version__}
