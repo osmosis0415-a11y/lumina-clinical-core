@@ -12,7 +12,9 @@ from dsa.vision_metrics import iou
 
 def priority(text):
     if not isinstance(text,str) or not text.strip() or len(text)>4000:return None
-    if AMBIGUOUS.search(text):return 0
+    if AMBIGUOUS.search(text) or any(c.isdecimal() and not c.isascii() for c in text):return 0
+    # Suspicious OCR glyphs adjacent to digits, or between decimal digits.
+    if re.search(r"(?<![A-Za-z])[+-]?[0-9]+[.,][OoIl](?![A-Za-z])|(?<![A-Za-z])[OoIl][.,][0-9]+(?![A-Za-z])|(?<![A-Za-z])[0-9]+[OoIl][0-9]+(?![A-Za-z])",text):return 0
     if re.search(r"\bDATE\b|\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{2,4}",text,re.I):return 1
     if re.search(r"\d",text):return 2
     return None
@@ -68,6 +70,9 @@ def reread(raw,baseline,recognize,*,max_regions=3,total_tokens=288):
         if not isinstance(row,dict) or set(row)!={"text","bbox"} or not isinstance(row["text"],str) or not row["text"].strip() or len(row["text"])>4000 or "[unreadable]" in row["text"].casefold() or not supported_region(image,row["bbox"]):continue
         box=map_box(row["bbox"],region)
         if iou(box,original["bbox"])<.5:continue
+        # A second read must not be attributed to a different overlapping row.
+        if any(j!=i and other["bbox"]!=original["bbox"] and iou(box,other["bbox"])>=.5
+               for j,other in enumerate(baseline)):continue
         item["alternative"]={"text":row["text"],"bbox":box}
         item["state"]="AGREEMENT_UNVERIFIED" if row["text"]==original["text"] else "DISAGREEMENT_REVIEW_REQUIRED"
     return {"regions":result,"tokens":spent,"original_unchanged":True,"promotion_allowed":False,"final_export_allowed":False}
