@@ -7,6 +7,8 @@ import argparse
 import hashlib
 import io
 import json
+import math
+import os
 import re
 import tempfile
 import time
@@ -29,8 +31,8 @@ def _json(obj):return json.dumps(obj,sort_keys=True,separators=(",",":"),allow_n
 def _write(path,obj):
     path=Path(path)
     # Exclusive creation: no silent overwrite or resuming with altered inputs.
-    with path.open("xb") as f:f.write(_json(obj))
-    path.chmod(0o600)
+    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+    with os.fdopen(fd,"wb") as f:f.write(_json(obj))
 
 def _read(path,digest,limit):
     path=Path(path)
@@ -125,6 +127,8 @@ def score_report(directory,manifest_digest,plan,report,plan_digest):
         if v["status"] not in ("COMPLETED","ABSTAINED","UNKNOWN","FAILED","UNAVAILABLE","CANCELLED","RETRY_PENDING"):
             raise ValueError("INVALID_RESULT_STATUS")
         if v["status"]!="COMPLETED" and v["predictions"]:raise ValueError("FAILED_PAGE_WITH_PREDICTIONS")
+        if v["status"]=="COMPLETED" and not v["predictions"]:raise ValueError("EMPTY_COMPLETED_PAGE")
+        if type(v["seconds"]) not in (int,float) or not math.isfinite(v["seconds"]) or v["seconds"]<0:raise ValueError("INVALID_TIMING")
     m=load_manifest(directory,manifest_digest)
     score=score_heldout(m,{k:{a:v[a] for a in ("sha256","predictions")} for k,v in samples.items()})
     score["strata"]={s:aggregate([r for r in score["rows"] if r["stratum"]==s]) for s in sorted({r["stratum"] for r in score["rows"]})}
