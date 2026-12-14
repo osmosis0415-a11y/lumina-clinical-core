@@ -73,9 +73,11 @@ def read_pixels(root,sample):
     if _hash(raw)!=sample["sha256"]:raise ValueError("IMAGE_DIGEST_MISMATCH")
     with Image.open(io.BytesIO(raw)) as im:
         if im.format!="PNG" or im.width*im.height>24_000_000 or getattr(im,"n_frames",1)!=1:raise ValueError("IMAGE_LIMIT")
-        # Reference geometry uses original PNG orientation. Avoid ambiguous EXIF rotations.
-        if im.getexif().get(274,1)!=1:raise ValueError("ORIENTATION_MUST_BE_NORMALIZED")
+        # Pillow PNG metadata access may load image data, invalidating verify().
+        # Verify on the original open; inspect orientation on a fresh handle.
         im.verify()
+    with Image.open(io.BytesIO(raw)) as im:
+        if im.getexif().get(274,1)!=1:raise ValueError("ORIENTATION_MUST_BE_NORMALIZED")
     return raw
 
 def recognize_plan(root,plan,plan_digest,model_directory,output_directory):
