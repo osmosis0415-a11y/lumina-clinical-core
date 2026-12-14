@@ -1,0 +1,121 @@
+{
+  "purpose": "Fictional Lumina OCR sample collection; not clinical data or a clinical evaluation.",
+  "instructions": [
+    "Transcribe only handwriting; printed prompts/IDs are not targets.",
+    "For training rows, check expected text against the finished handwriting. Enter literal_text if the writer deviated.",
+    "For testing, enter only what was actually written; use [unreadable] for a span you cannot transcribe and do not guess.",
+    "Keep held-out images and labels away from training and tuning. For generalisation across writers, reserve some writers entirely for testing."
+  ],
+  "writer_code": "",
+  "sample_number": "",
+  "train_page_image": "",
+  "held_out_page_image": "",
+  "train": [
+    {
+      "row_id": "T01",
+      "printed_prompt": "POD 2: afebrile; tolerating oral feeds.",
+      "tag": "narrative",
+      "literal_text": null
+    },
+    {
+      "row_id": "T02",
+      "printed_prompt": "P/A: soft. No guarding or rigidity.",
+      "tag": "negation",
+      "literal_text": null
+    },
+    {
+      "row_id": "T03",
+      "printed_prompt": "PR 86 bpm; BP 118/76 mmHg.",
+      "tag": "vitals",
+      "literal_text": null
+    },
+    {
+      "row_id": "T04",
+      "printed_prompt": "Hb 9.6 g/dL; WBC 12.4 x10^3/uL.",
+      "tag": "lab_units",
+      "literal_text": null
+    },
+    {
+      "row_id": "T05",
+      "printed_prompt": "Creatinine 0.8 mg/dL; Na 136 mmol/L.",
+      "tag": "decimal_units",
+      "literal_text": null
+    },
+    {
+      "row_id": "T06",
+      "printed_prompt": "K 3.7 mmol/L; platelets 1.82 lakh/uL.",
+      "tag": "decimal_units",
+      "literal_text": null
+    },
+    {
+      "row_id": "T07",
+      "printed_prompt": "03/12/2026, 07:45: specimen collected.",
+      "tag": "date_time",
+      "literal_text": null
+    },
+    {
+      "row_id": "T08",
+      "printed_prompt": "LSCS documented. Tubectomy not done.",
+      "tag": "procedure_negation",
+      "literal_text": null
+    },
+    {
+      "row_id": "T09",
+      "printed_prompt": "Tab. A: 0.5 mg noted; route unclear.",
+      "tag": "dose_uncertainty",
+      "literal_text": null
+    },
+    {
+      "row_id": "T10",
+      "printed_prompt": "Ward medicine chart is not the discharge list.",
+      "tag": "medication_context",
+      "literal_text": null
+    },
+    {
+      "row_id": "T11",
+      "printed_prompt": "Right-sided finding; left side not assessed.",
+      "tag": "laterality",
+      "literal_text": null
+    },
+    {
+      "row_id": "T12",
+      "printed_prompt": "Urine protein: trace; glucose: negative.",
+      "tag": "qualitative_lab",
+      "literal_text": null
+    },
+    {
+      "row_id": "T13",
+      "printed_prompt": "Repeat Hb: 10.2 g/dL; earlier Hb: 9.8 g/dL.",
+      "tag": "repeat_result",
+      "literal_text": null
+    },
+    {
+      "row_id": "T14",
+      "printed_prompt": "Alphanumeric: 0O 1Il 2Z 5S 6G 8B.",
+      "tag": "lookalikes",
+      "literal_text": null
+    }
+  ],
+  "held_out_test": [
+    {
+      "section_id": "E01",
+      "section": "Admission",
+      "literal_text": null
+    },
+    {
+      "section_id": "E02",
+      "section": "Investigations",
+      "literal_text": null
+    },
+    {
+      "section_id": "E03",
+      "section": "Progress and procedure",
+      "literal_text": null
+    },
+    {
+      "section_id": "E04",
+      "section": "Medication documentation",
+      "literal_text": null
+    }
+  ]
+}
