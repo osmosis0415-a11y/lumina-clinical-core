@@ -9,6 +9,7 @@ from dsa.florence_clinical import (FlorenceTransport,MODEL_ID,MODEL_REVISION,OCR
 from dsa.access_control import EncounterRecord,SessionRegistry
 from dsa.ai_gateway import AIGateway,GatewayConfig,Route,Limits,UsageStore
 from dsa.multimodal_extraction import MultimodalAdapter
+from dsa.numeric_integrity import AMBIGUOUS
 from dsa.source_ingestion import ingest_source
 from dsa.persistent_records import PersistentEncounterStore
 from dsa.evidence_ledger import Fact
