@@ -44,3 +44,21 @@ class UndatedInvestigationTests(unittest.TestCase):
         claim["text"]+=" (date not documented)"
         doc["document_hash"]=document_hash(doc)
         self.assertIn("NEGATION_INTRODUCED",{x["type"] for x in verify(doc,facts)["issues"]})
+
+    def test_conflict_superset_does_not_count_as_surfaced(self):
+        doc=run("case",self.facts,"demo")["document"]
+        claim=next(c for c in doc["claims"] if c["kind"]=="conflict" and set(c["evidence_ids"])=={"k2","k3"})
+        claim["evidence_ids"].append("h1")
+        doc["document_hash"]=document_hash(doc)
+        kinds={x["type"] for x in verify(doc,self.facts)["issues"]}
+        self.assertIn("CONFLICT_CLAIM_INVALID",kinds)
+        self.assertIn("CONFLICT_NOT_SURFACED",kinds)
+
+    def test_duplicate_conflict_evidence_does_not_count(self):
+        doc=run("case",self.facts,"demo")["document"]
+        claim=next(c for c in doc["claims"] if c["kind"]=="conflict" and set(c["evidence_ids"])=={"k2","k3"})
+        claim["evidence_ids"].append("k2")
+        doc["document_hash"]=document_hash(doc)
+        kinds={x["type"] for x in verify(doc,self.facts)["issues"]}
+        self.assertIn("CONFLICT_CLAIM_INVALID",kinds)
+        self.assertIn("CONFLICT_NOT_SURFACED",kinds)
