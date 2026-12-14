@@ -1,3 +1,4 @@
+from dsa.numeric_integrity import verify_readback
 """Server-side encounter record: the only path to drafting and approval.
 
 Holds verified facts, a correction history and immutable document versions for
@@ -119,7 +120,7 @@ class EncounterStore:
 
     def promote_reviewed_source(self, principal, source, evidence, index, *, expected_review_digest,
                                 confirmed_pages, attest_read_source=False, acknowledge_uncertainty=False,
-                                fact_id, field, value, clinical_date, assertion, region=None, attest_ocr_values=False):
+                                fact_id, field, value, clinical_date, assertion, region=None, attest_ocr_values=False, ocr_numeric_readback=None):
         """Strict prepared-source path; server owns source and gateway evidence, not client."""
         require(principal, "verify_fact", self.record, self._registry)
         report = self.review_prepared_source(principal, source, evidence)
@@ -138,6 +139,8 @@ class EncounterStore:
             raise PermissionError("QUARANTINED_OR_DUPLICATE_CANDIDATE")
         if "OCR_SOURCE_REREAD_REQUIRED" in entry["notes"] and attest_ocr_values is not True:
             raise ValueError("OCR_VALUE_AND_SOURCE_VERIFICATION_REQUIRED")
+        if "OCR_SOURCE_REREAD_REQUIRED" in entry["notes"]:
+            verify_readback(value,assertion,ocr_numeric_readback,ambiguous="AMBIGUOUS_NUMERIC_FORMAT" in entry["notes"] or "AMBIGUOUS_DECIMAL" in entry["notes"])
         if "UNREADABLE_SEGMENT" in entry["notes"] and acknowledge_uncertainty is not True:
             raise ValueError("UNCERTAINTY_REVIEW_REQUIRED")
         if "[unreadable]" in str(value).casefold() and assertion != "uncertain":
