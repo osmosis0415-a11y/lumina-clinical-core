@@ -11,6 +11,7 @@ from hashlib import sha256
 from PIL import Image, ImageOps
 from dsa.document_vision_models import OfflineModel, MODELS
 from dsa.multimodal_extraction import MultimodalAdapter
+from dsa.numeric_integrity import AMBIGUOUS
 
 MODEL_ID="florence-2-base-local"
 MODEL_REVISION=MODELS["florence"][1]
@@ -20,6 +21,7 @@ MAX_BYTES=48*1024*1024
 
 def clinical_flags(text):
     flags=["OCR_SOURCE_REREAD_REQUIRED"]
+    if AMBIGUOUS.search(text):flags.append("AMBIGUOUS_NUMERIC_FORMAT")
     if re.search(r"\d",text): flags.append("NUMERIC_VALUE_REVIEW")
     if re.search(r"\d\s+\.\s*\d|\d\.\s+\d|\d\s*[.,]\s+\d",text):
         flags.append("AMBIGUOUS_DECIMAL")

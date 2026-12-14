@@ -9,6 +9,7 @@ from dsa.florence_clinical import (FlorenceTransport,MODEL_ID,MODEL_REVISION,OCR
 from dsa.access_control import EncounterRecord,SessionRegistry
 from dsa.ai_gateway import AIGateway,GatewayConfig,Route,Limits,UsageStore
 from dsa.multimodal_extraction import MultimodalAdapter
+from dsa.numeric_integrity import AMBIGUOUS
 from dsa.source_ingestion import ingest_source
 from dsa.persistent_records import PersistentEncounterStore
 from dsa.evidence_ledger import Fact
@@ -97,7 +98,9 @@ class FlorenceClinicalTests(unittest.TestCase):
         report=self.store.review_prepared_source(self.res,s,e)
         self.assertIn("AMBIGUOUS_DECIMAL",report["candidates"][0]["notes"])
         with self.assertRaises(ValueError):self.promote(s,e)
-        f=self.promote(s,e,attest_ocr_values=True)
+        with self.assertRaisesRegex(ValueError,"EXPLICIT_NUMERIC_READBACK_REQUIRED"):self.promote(s,e,attest_ocr_values=True)
+        with self.assertRaisesRegex(ValueError,"READBACK_VALUE_MISMATCH"):self.promote(s,e,attest_ocr_values=True,ocr_numeric_readback="84 g/dL")
+        f=self.promote(s,e,attest_ocr_values=True,ocr_numeric_readback="8.4 g/dL")
         self.assertEqual(f.verbatim,"HB 8. 4 G/DL")
         self.store=PersistentEncounterStore(self.path/"records.sqlite",self.record,self.reg)
         self.assertEqual(self.store.facts(self.res)[0].value,{"value":8.4,"unit":"g/dL"})
@@ -123,3 +126,8 @@ class FlorenceClinicalTests(unittest.TestCase):
     def test_wrong_source_rejected_before_inference(self):
         with self.assertRaises(PermissionError):self.job(replace(self.source(),institution="other"))
         self.assertEqual(self.calls,[])
+
+    def test_legacy_promotion_cannot_bypass_ocr_review(self):
+        s=self.source();e=self.job(s)["result"]["evidence"]
+        with self.assertRaisesRegex(PermissionError,"PREPARED_SOURCE_OCR_REVIEW_REQUIRED"):
+            self.store.promote_candidate_evidence(self.res,e,0,page_count=1,fact_id="legacy",field="lab.hemoglobin",value={"value":84,"unit":"g/dL"},clinical_date=None,assertion="present",reviewer_read_source=True)

@@ -83,7 +83,8 @@ def run(directory,report):
                     except ValueError as exc:
                         assert "OCR_VALUE_AND_SOURCE_VERIFICATION_REQUIRED" in str(exc)
                     else:raise AssertionError("missing OCR attestation accepted")
-                    store.promote_reviewed_source(user,source,evidence,j,attest_ocr_values=True,**args)
+                    store.promote_reviewed_source(user,source,evidence,j,attest_ocr_values=True,
+                        ocr_numeric_readback="9.4 g/dL" if field=="lab.hemoglobin" else p["text"],**args)
                     used.add(match);promoted+=1
             restarted=PersistentEncounterStore(db,record,reg)
             facts=restarted.facts(user)

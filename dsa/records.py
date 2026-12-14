@@ -22,6 +22,8 @@ from dsa.evidence_ledger import Fact
 from dsa.fact_intake import promote
 from dsa.vision_adapter import ingest
 from dsa.source_review import review_source as _review_source
+from dsa.florence_clinical import OCR_FIELD
+from dsa.numeric_integrity import verify_readback
 
 
 def _now():
@@ -70,6 +72,8 @@ class EncounterStore:
             raise PermissionError("QUARANTINED_SOURCE: " + ", ".join(report["document_reasons"])[:200])
         if index not in {e["index"] for e in report["accepted"]}:
             raise PermissionError("QUARANTINED_CANDIDATE")
+        if extraction["candidates"][index]["field"] == OCR_FIELD:
+            raise PermissionError("PREPARED_SOURCE_OCR_REVIEW_REQUIRED")
         fact = promote(extraction, index, fact_id=fact_id, confirmed_encounter=self.record.encounter,
                        verified_by=principal.user_id, page=page, field=field, value=value,
                        clinical_date=clinical_date, assertion=assertion, institution=self.record.institution,
@@ -119,7 +123,7 @@ class EncounterStore:
 
     def promote_reviewed_source(self, principal, source, evidence, index, *, expected_review_digest,
                                 confirmed_pages, attest_read_source=False, acknowledge_uncertainty=False,
-                                fact_id, field, value, clinical_date, assertion, region=None, attest_ocr_values=False):
+                                fact_id, field, value, clinical_date, assertion, region=None, attest_ocr_values=False, ocr_numeric_readback=None):
         """Strict prepared-source path; server owns source and gateway evidence, not client."""
         require(principal, "verify_fact", self.record, self._registry)
         report = self.review_prepared_source(principal, source, evidence)
@@ -138,6 +142,8 @@ class EncounterStore:
             raise PermissionError("QUARANTINED_OR_DUPLICATE_CANDIDATE")
         if "OCR_SOURCE_REREAD_REQUIRED" in entry["notes"] and attest_ocr_values is not True:
             raise ValueError("OCR_VALUE_AND_SOURCE_VERIFICATION_REQUIRED")
+        if "OCR_SOURCE_REREAD_REQUIRED" in entry["notes"]:
+            verify_readback(value,assertion,ocr_numeric_readback,ambiguous="AMBIGUOUS_NUMERIC_FORMAT" in entry["notes"] or "AMBIGUOUS_DECIMAL" in entry["notes"])
         if "UNREADABLE_SEGMENT" in entry["notes"] and acknowledge_uncertainty is not True:
             raise ValueError("UNCERTAINTY_REVIEW_REQUIRED")
         if "[unreadable]" in str(value).casefold() and assertion != "uncertain":
