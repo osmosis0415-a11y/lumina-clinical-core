@@ -62,3 +62,26 @@ class CorrectionLearningTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):export_corrections(self.root,self.sha,[self.obs()],path,attest_fictional_consent=True)
         (self.root/".git").mkdir()
         with self.assertRaises(PermissionError):self.prepare([self.obs()])
+
+    def test_writer_pairs_source_binding(self):
+        from dsa.writer_correction_pairs import build_writer_pairs
+        p=build_writer_pairs(self.root,self.sha,[self.obs()],writer="w0",attest_fictional_consent=True)
+        self.assertEqual(len(p["pairs"]),1)
+        self.assertEqual(p["pairs"][0]["original"],"Hb 8.1 g/dL")
+        self.assertEqual(p["pairs"][0]["reference"],"Hb 8.7 g/dL")
+        self.assertEqual(p["pairs"][0]["image_sha256"],self.samples[0]["sha256"])
+        self.assertFalse(p["activation_allowed"])
+
+    def test_writer_pairs_isolation_and_ambiguity(self):
+        from dsa.writer_correction_pairs import build_writer_pairs
+        def build(obs,writer):
+            return build_writer_pairs(self.root,self.sha,[obs],writer=writer,attest_fictional_consent=True)
+        self.assertEqual(build(self.obs(),"w1")["pairs"],[])
+        o=self.obs();o["predictions"]*=2
+        self.assertEqual(build(o,"w0")["pairs"],[])
+        with self.assertRaises(PermissionError):build(self.obs(1),"w1")
+
+    def test_writer_pairs_consent(self):
+        from dsa.writer_correction_pairs import build_writer_pairs
+        with self.assertRaises(PermissionError):
+            build_writer_pairs(self.root,self.sha,[self.obs()],writer="w0")
