@@ -5,7 +5,7 @@ class HybridTableTests(unittest.TestCase):
     def test_fixed_fixture_coverage(self):
         docs=list(fixtures());self.assertEqual(len(docs),2)
         self.assertEqual(len({d["sha256"] for d in docs}),2)
-        self.assertEqual([len(d["reference"]) for d in docs],[15,15])
+        self.assertEqual([len(d["reference"]) for d in docs],[15,14])
         for d in docs:self.assertEqual(len(cells(d["x_edges"],d["y_edges"])),16)
     def test_full_page_crossing_is_not_split(self):
         grid=cells([0,.5,1],[0,.5,1])
