@@ -1,6 +1,12 @@
 name: B04 end-to-end discharge benchmark
 on:
   workflow_dispatch:
+    inputs:
+      second_pass:
+        description: 'Enable fictional second-pass counterfactual OCR comparison'
+        type: boolean
+        default: false
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -9,7 +15,7 @@ concurrency:
 jobs:
   benchmark:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.second_pass && 30 || 15 }}
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -59,13 +65,20 @@ jobs:
         env:
           HF_HUB_OFFLINE: "1"
           TRANSFORMERS_OFFLINE: "1"
+          SECOND_PASS: ${{ inputs.second_pass }}
         run: |
           set -euo pipefail
           failed=0
-          for spec in 7:110 14:190 30:390; do
+          flags=()
+          specs=(7:110 14:190 30:390)
+          if [[ "$SECOND_PASS" == "true" ]]; then
+            flags+=(--second-pass)
+            specs=(7:210 14:350 30:700)
+          fi
+          for spec in "${specs[@]}"; do
             days="${spec%:*}"
             limit="${spec#*:}"
-            if timeout --kill-after=5s "${limit}s" python -m dsa.discharge_e2e "$RUNNER_TEMP/b04-e2e-model" "$RUNNER_TEMP/b04-e2e-report" "$days"; then
+            if timeout --kill-after=5s "${limit}s" python -m dsa.discharge_e2e "$RUNNER_TEMP/b04-e2e-model" "$RUNNER_TEMP/b04-e2e-report" "$days" "${flags[@]}"; then
               echo "$days-day benchmark completed"
             else
               rc=$?
@@ -77,7 +90,14 @@ jobs:
           exit "$failed"
       - name: Validate completed reports and summarize
         if: ${{ !cancelled() }}
-        run: python -m scripts.b04_e2e_report "$RUNNER_TEMP/b04-e2e-report"
+        env:
+          SECOND_PASS: ${{ inputs.second_pass }}
+        run: |
+          set -euo pipefail
+          python -m scripts.b04_e2e_report "$RUNNER_TEMP/b04-e2e-report"
+          if [[ "$SECOND_PASS" == "true" ]]; then
+            python -m scripts.b04_second_pass_report "$RUNNER_TEMP/b04-e2e-report"
+          fi
       - name: Upload synthetic report and completed checkpoints
         if: always()
         uses: actions/upload-artifact@v4
