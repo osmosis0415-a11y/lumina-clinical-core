@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from PIL import Image
 from dsa.document_vision_benchmark import _box_valid,evaluate,aggregate
+from dsa.numeric_integrity import spatial_numeric_errors
 
 def load_manifest(directory,expected_digest):
     root=Path(directory).resolve();path=root/"manifest.json"
@@ -15,7 +16,7 @@ def load_manifest(directory,expected_digest):
     raw=path.read_bytes()
     if hashlib.sha256(raw).hexdigest()!=expected_digest:raise ValueError("MANIFEST_NOT_FROZEN")
     obj=json.loads(raw)
-    if set(obj)!={"version","fictional_only","no_patient_data","samples"} or obj["version"]!=1 or obj["fictional_only"] is not True or obj["no_patient_data"] is not True:
+    if not isinstance(obj,dict) or set(obj)!={"version","fictional_only","no_patient_data","samples"} or type(obj["version"]) is not int or obj["version"]!=1 or obj["fictional_only"] is not True or obj["no_patient_data"] is not True:
         raise ValueError("FICTIONAL_ONLY_REQUIRED")
     rows=obj["samples"]
     if not isinstance(rows,list) or not 1<=len(rows)<=200:raise ValueError("SAMPLE_LIMIT")
@@ -31,6 +32,7 @@ def load_manifest(directory,expected_digest):
             raise ValueError("INVALID_STRATUM")
         if row["writer"] in writers and writers[row["writer"]]!=row["split"]:raise ValueError("WRITER_SPLIT_LEAKAGE")
         writers[row["writer"]]=row["split"]
+        if not isinstance(row["sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",row["sha256"]):raise ValueError("INVALID_IMAGE_DIGEST")
         if row["id"] in ids or row["sha256"] in hashes:raise ValueError("DUPLICATE_SAMPLE")
         ids.add(row["id"]);hashes.add(row["sha256"])
         if not isinstance(row["file"],str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.png",row["file"]):raise ValueError("INVALID_FILENAME")
@@ -46,6 +48,7 @@ def load_manifest(directory,expected_digest):
         for a in ref:
             if not isinstance(a,dict) or set(a)!={"text","bbox"} or not isinstance(a["text"],str) or not a["text"].strip() or len(a["text"])>4000 or not _box_valid(a["bbox"]):
                 raise ValueError("INVALID_REFERENCE_ROW")
+        if sum(len(a["text"]) for a in ref)>6000:raise ValueError("REFERENCE_TEXT_LIMIT")
     return obj
 
 def coverage(manifest):
@@ -64,5 +67,12 @@ def score_heldout(manifest,predictions):
     for r in held:
         p=predictions[r["id"]]
         if set(p)!={"sha256","predictions"} or p["sha256"]!=r["sha256"]:raise ValueError("PREDICTION_SOURCE_MISMATCH")
-        rows.append({"id":r["id"],"stratum":r["stratum"],"metrics":evaluate(r["reference"],p["predictions"],localization_supported=True)})
-    return {"rows":rows,"overall":aggregate(rows),"coverage":coverage(manifest),"B04_eligible":False}
+        pred=p["predictions"]
+        if not isinstance(pred,list) or len(pred)>200 or any(not isinstance(x,dict) or not isinstance(x.get("text"),str) for x in pred):raise ValueError("INVALID_PREDICTIONS")
+        a=sum(len(x["text"])+1 for x in r["reference"]);b=sum(len(x["text"])+1 for x in pred)
+        if b>6000 or a*b>20_000_000:raise ValueError("SCORING_WORK_LIMIT")
+        m=evaluate(r["reference"],pred,localization_supported=True)
+        rows.append({"id":r["id"],"stratum":r["stratum"],"metrics":m,"spatial_numeric":spatial_numeric_errors(r["reference"],pred)})
+    return {"rows":rows,"overall":aggregate(rows),"coverage":coverage(manifest),
+            "spatial_numeric_error_count":sum(r["spatial_numeric"]["error_count"] for r in rows),
+            "B04_eligible":False}
