@@ -1,0 +1,91 @@
+name: B04 end-to-end discharge benchmark
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: b04-recognition-benchmark
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      MODEL_REVISION: 00921df66db728a9ceb750f5eca43e5c203a2051
+      MODEL_SHA256: 62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0
+    steps:
+      - name: Verify manual launch from main
+        run: |
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify prerequisite
+        run: test -f dsa/discharge_e2e.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare report
+        run: |
+          mkdir -p "$RUNNER_TEMP/b04-e2e-report" "$RUNNER_TEMP/b04-e2e-model"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/b04-e2e-report/repository-commit.txt"
+          uname -a > "$RUNNER_TEMP/b04-e2e-report/environment.txt"
+          lscpu >> "$RUNNER_TEMP/b04-e2e-report/environment.txt"
+          free -m >> "$RUNNER_TEMP/b04-e2e-report/environment.txt"
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install 'torch==2.9.1' 'torchvision==0.24.1' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'transformers==4.57.6' 'safetensors==0.7.0' 'Pillow==13.0.0' 'jsonschema==4.25.1'
+          python -m pip check
+          python -m pip freeze > "$RUNNER_TEMP/b04-e2e-report/packages.txt"
+      - name: Provision pinned Florence checkpoint
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/b04-e2e-model"
+          base="https://huggingface.co/florence-community/Florence-2-base/resolve/$MODEL_REVISION"
+          for file in added_tokens.json config.json generation_config.json merges.txt preprocessor_config.json processor_config.json special_tokens_map.json tokenizer.json tokenizer_config.json vocab.json; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 20 --max-filesize 6000000 "$base/$file" -o "$dir/$file"
+          done
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 150 --max-filesize 650000000 "$base/model.safetensors" -o "$dir/model.safetensors"
+          printf '%s  %s\n' "$MODEL_SHA256" "$dir/model.safetensors" | sha256sum --check
+          (cd "$dir" && sha256sum *) > "$RUNNER_TEMP/b04-e2e-report/model-sha256.txt"
+      - name: Run actual 7-, 14- and 30-day recognition
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          set -euo pipefail
+          failed=0
+          for spec in 7:110 14:190 30:390; do
+            days="${spec%:*}"
+            limit="${spec#*:}"
+            if timeout --kill-after=5s "${limit}s" python -m dsa.discharge_e2e "$RUNNER_TEMP/b04-e2e-model" "$RUNNER_TEMP/b04-e2e-report" "$days"; then
+              echo "$days-day benchmark completed"
+            else
+              rc=$?
+              printf "%s\n" "$rc" > "$RUNNER_TEMP/b04-e2e-report/exit-$days.txt"
+              echo "::error::$days-day benchmark incomplete (exit $rc)"
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - name: Validate completed reports and summarize
+        if: ${{ !cancelled() }}
+        run: python -m scripts.b04_e2e_report "$RUNNER_TEMP/b04-e2e-report"
+      - name: Upload synthetic report and completed checkpoints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: b04-e2e-${{ github.run_id }}
+          path: ${{ runner.temp }}/b04-e2e-report/
+          retention-days: 3
+          if-no-files-found: error
+      - name: Remove model files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/b04-e2e-model"
