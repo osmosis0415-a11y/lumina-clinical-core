@@ -7,6 +7,7 @@ from contracts.evidence_v2 import validate_evidence
 from dsa.multimodal_extraction import validate_source
 from dsa.source_ingestion import _inverse
 from dsa.vision_adapter import ingest, IDENTITY_ALIASES, _norm_field
+from dsa.florence_clinical import OCR_FIELD, clinical_flags, explicit_identity
 
 def _canon(v):
     return json.dumps(v, sort_keys=True, separators=(",",":"), ensure_ascii=False, allow_nan=False)
@@ -66,9 +67,13 @@ def review_source(record, source, evidence, facts=(), retired=()):
         reasons.append("CONFLICTING_VERIFIED_IDENTITY")
     for c,g in zip(rows,groups):
         key=_identity_key(c["field"])
-        if not key or not c["transcription"].strip() or "[unreadable]" in c["transcription"].casefold():
+        raw=c["transcription"]
+        if c["field"]==OCR_FIELD:
+            labeled=explicit_identity(raw)
+            if labeled: key,raw=labeled
+        if not key or not raw.strip() or "[unreadable]" in raw.casefold():
             continue
-        val=_identity(c["transcription"])
+        val=_identity(raw)
         identities.setdefault(key,set()).add(val)
         page=pages[g[0]["page"]]
         if key in known:
@@ -92,6 +97,8 @@ def review_source(record, source, evidence, facts=(), retired=()):
         single=ingest({**ext,"candidates":[c]},expected_encounter=record.encounter)
         flags=list(single["quarantined"][0]["reasons"]) if single["quarantined"] else []
         notes=list(single["accepted"][0]["notes"]) if single["accepted"] else []
+        if c["field"]==OCR_FIELD:
+            notes.extend(clinical_flags(c["transcription"]))
         loc=(_norm_field(c["field"]),tuple(_geometry(g)))
         signature=(loc,c["transcription"],c["date_as_written"])
         if signature in seen:
