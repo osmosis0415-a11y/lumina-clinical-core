@@ -47,3 +47,15 @@ class RereadTests(unittest.TestCase):
         row={"text":"HB 8.4 G/DL","bbox":[.7,.7,.8,.8]}
         def model(*args):raise AssertionError("blank must not dispatch")
         self.assertIsNone(reread(self.raw,[row],model)["regions"][0]["alternative"])
+
+    def test_suspicious_glyph_priority(self):
+        for text in ("HB 8.O G/DL","K O.4 MMOL/L","HB 8I4 G/DL","HB ٨.٤ G/DL"):
+            with self.subTest(text=text):self.assertEqual(priority(text),0)
+        self.assertEqual(priority("K 4.2 MMOL/L"),2)
+
+    def test_overlapping_row_abstains(self):
+        other={"text":"OTHER","bbox":[.11,.21,.41,.36]}
+        def model(raw,cap):return [{"text":"HB 8.4 G/DL","bbox":[.07,.12,.93,.88]}],"raw",False,10
+        out=reread(self.raw,[self.row,other],model)
+        self.assertIsNone(out["regions"][0]["alternative"])
+        self.assertFalse(out["promotion_allowed"])
