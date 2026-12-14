@@ -4,7 +4,6 @@ Do not place completed collection or annotation files inside a repository.
 import argparse
 import hashlib
 import json
-import math
 import re
 from pathlib import Path
 from dsa.handwriting_evaluation import read_pixels,_json,_write
@@ -79,8 +78,10 @@ def assemble(root,*,attest_fictional_consent=False):
     # Disallow output inside any ordinary Git worktree, including linked worktrees.
     if any((p/".git").exists() for p in (root,*root.parents)):
         raise PermissionError("COLLECTION_MUST_BE_OUTSIDE_REPOSITORY")
-    if (root/"manifest.json").exists():raise FileExistsError("MANIFEST_ALREADY_FROZEN")
+    if any((root/name).exists() or (root/name).is_symlink() for name in ("manifest.json","collection-audit.json")):
+        raise FileExistsError("COLLECTION_ALREADY_FROZEN")
     tasks=collection_plan()["tasks"];manifest=[];audit=[]
+    writers={t["writer"] for t in tasks};role_owners={}
     for task in tasks:
         sid=task["id"];image=root/task["file"]
         if image.is_symlink() or not image.is_file() or image.stat().st_size>12*1024**2:raise ValueError("MISSING_OR_INVALID_IMAGE")
@@ -97,6 +98,10 @@ def assemble(root,*,attest_fictional_consent=False):
             raise ValueError("ADJUDICATION_BINDING_MISMATCH")
         if not _role(c["annotator"]) or len({task["writer"],a["annotator"],b["annotator"],c["annotator"]})!=4:
             raise ValueError("INDEPENDENT_ROLE_REQUIRED")
+        for label,person in (("transcriber_a",a["annotator"]),("transcriber_b",b["annotator"]),("adjudicator",c["annotator"])):
+            if person in writers or (person in role_owners and role_owners[person]!=label):
+                raise ValueError("COLLECTION_ROLE_OVERLAP")
+            role_owners[person]=label
         _rows(c["rows"],task["stratum"])
         disagreement=_json(a["rows"])!=_json(b["rows"]) or _json(a["rows"])!=_json(c["rows"])
         note=c["resolution_note"]
