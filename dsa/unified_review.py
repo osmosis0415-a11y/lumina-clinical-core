@@ -54,7 +54,12 @@ def review_case(principal,record,registry,sources,*,department,tables=(),facts=(
         for n,grid in enumerate(grids):
             for item in grid["unassigned"]:
                 issues.append({"kind":"TABLE_UNASSIGNED_TEXT","table":n,"row_ids":[item["row_id"]],"blocking_review":True})
+            for column in grid["columns"]:
+                if column["date_status"]!="AS_WRITTEN_REVIEW" or column["time_status"]=="MISSING_OR_UNPARSED_REVIEW":
+                    issues.append({"kind":"TABLE_HEADER_REVIEW","table":n,"column":column["column"],"blocking_review":True})
             for row in grid["rows"]:
+                if row["label"]["state"]!="UNVERIFIED_TEXT":
+                    issues.append({"kind":"TABLE_LABEL_REVIEW","table":n,"row":row["row"],"blocking_review":True})
                 for cell in row["values"]:
                     if cell["state"]!="UNVERIFIED_TEXT":
                         issues.append({"kind":"TABLE_CELL_REVIEW","table":n,"row":row["row"],"column":cell["column"],
