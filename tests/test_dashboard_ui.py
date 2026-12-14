@@ -11,6 +11,7 @@ from dsa.quality_gate import WEIGHTS, assess_quality
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 UI_FILES = (
+    REPO_ROOT / "index.html",
     REPO_ROOT / "benchmark-dashboard.html",
     REPO_ROOT / "clinical-workbench.html",
 )
@@ -36,6 +37,15 @@ class DashboardAndWorkbenchUITests(unittest.TestCase):
                 self.assertIn(token, html, f"Expected Stitch design token/feature {token!r} missing in {path.name}")
             for name in forbidden_mock_names:
                 self.assertNotIn(name, html, f"Realistic mock patient name {name!r} must not appear in {path.name}")
+
+    def test_github_pages_relative_links_only(self):
+        # Project GitHub Pages serves under /<repo>/; root-absolute href="/..." links break!
+        for path in UI_FILES:
+            html = path.read_text(encoding="utf-8")
+            self.assertIsNone(
+                re.search(r'href="/', html),
+                f"Root-absolute href found in {path.name}; use relative ./ links for GitHub Pages subpath safety",
+            )
 
     def test_ui_files_have_no_external_urls_or_unsafe_dom_sinks(self):
         unsafe_patterns = (

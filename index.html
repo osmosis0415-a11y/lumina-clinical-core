@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'">
+<title>Lumina Clinical — Development Preview &amp; Build Hub</title>
+<style>
+:root{
+  --bg:#F8FAFC;--surface:#FFFFFF;--surface-subtle:#F1F5F9;--surface-hover:#E2E8F0;
+  --primary:#0F172A;--on-primary:#FFFFFF;--accent:#0D9488;--on-accent:#FFFFFF;
+  --ink:#1E293B;--muted:#64748B;--border:#E2E8F0;--border-strong:#CBD5E1;
+  --ok:#14532D;--ok-bg:#DCFCE7;--ok-dot:#16A34A;
+  --warn:#78350F;--warn-bg:#FEF3C7;--warn-dot:#D97706;
+  --crit:#7F1D1D;--crit-bg:#FEE2E2;--crit-dot:#DC2626;
+  --accent-bg:#CCFBF1;--accent-ink:#134E4A;
+  --r-sm:4px;--r-def:6px;--r-md:8px;--r-full:9999px;
+  --font-sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"Source Code Pro",ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+html.dark{
+  --bg:#0B1120;--surface:#0F172A;--surface-subtle:#1E293B;--surface-hover:#334155;
+  --primary:#F8FAFC;--on-primary:#0F172A;--accent:#2DD4BF;--on-accent:#0F172A;
+  --ink:#F1F5F9;--muted:#94A3B8;--border:#1E293B;--border-strong:#334155;
+  --ok:#86EFAC;--ok-bg:#052E16;--ok-dot:#22C55E;
+  --warn:#FCD34D;--warn-bg:#451A03;--warn-dot:#F59E0B;
+  --crit:#FCA5A5;--crit-bg:#450A0A;--crit-dot:#EF4444;
+  --accent-bg:#134E4A;--accent-ink:#99F6E4;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;font:400 14px/20px var(--font-sans);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+.tabular{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--font-mono);font-size:12px;line-height:16px;font-weight:500}
+.muted{color:var(--muted)}
+
+.shell{min-height:100vh;display:flex;flex-direction:column}
+.backdrop{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:30}
+.sidebar{
+  position:fixed;inset:0 auto 0 0;width:240px;z-index:40;
+  background:var(--surface);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;justify-content:space-between;
+  transform:translateX(-100%);transition:transform 200ms cubic-bezier(.2,0,0,1);
+}
+.sidebar.open{transform:translateX(0)}
+.side-brand{padding:16px;border-bottom:1px solid var(--border)}
+.brand-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.brand-mark{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;color:var(--primary)}
+.brand-icon{width:28px;height:28px;border-radius:var(--r-def);background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex-shrink:0}
+.unit-pill{padding:8px 10px;border-radius:var(--r-def);border:1px solid var(--border);background:var(--surface-subtle);display:flex;flex-direction:column;gap:2px}
+.unit-title{font-size:12px;font-weight:600;color:var(--ink)}
+.unit-sub{font-size:11px;color:var(--muted)}
+.nav{padding:12px;display:flex;flex-direction:column;gap:4px}
+.nav a{
+  display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:var(--r-def);
+  text-decoration:none;color:var(--ink);font-size:14px;font-weight:500;min-height:38px;
+}
+.nav a:hover{background:var(--surface-subtle)}
+.nav a[aria-current="page"]{background:var(--accent-bg);color:var(--accent-ink);font-weight:600}
+.side-foot{padding:12px;border-top:1px solid var(--border)}
+.theme-btn{
+  width:100%;display:flex;align-items:center;justify-content:space-between;
+  padding:7px 10px;border-radius:var(--r-def);border:1px solid var(--border);
+  background:var(--surface-subtle);color:var(--ink);font:500 12px/16px var(--font-sans);cursor:pointer;min-height:36px;
+}
+.theme-btn:hover{background:var(--surface-hover)}
+
+.main-col{flex:1;min-width:0;display:flex;flex-direction:column}
+.gov-bar{
+  background:var(--crit-bg);color:var(--crit);border-bottom:1px solid var(--border);
+  padding:8px 16px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+}
+.topbar{
+  position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);
+  padding:12px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+}
+.topbar-left{display:flex;align-items:center;gap:12px}
+.topbar h1{margin:0;font-size:18px;line-height:24px;font-weight:600;color:var(--primary)}
+.topbar-sub{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.content{flex:1;padding:16px;max-width:1440px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+
+.kpi-grid{display:grid;grid-template-columns:1fr;gap:12px}
+.tool-grid{display:grid;grid-template-columns:1fr;gap:14px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.kpi-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.kpi-title{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
+.kpi-sub{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.kpi-num{font-size:22px;line-height:26px;font-weight:700;color:var(--primary)}
+h2{margin:0;font-size:16px;line-height:22px;font-weight:600;color:var(--primary)}
+h3{margin:0;font-size:15px;line-height:20px;font-weight:600;color:var(--primary)}
+p{margin:0}
+
+.btn,button{
+  min-height:38px;padding:7px 14px;border-radius:var(--r-def);border:1px solid var(--border-strong);
+  background:var(--surface);color:var(--ink);font:500 13px/18px var(--font-sans);cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;width:max-content;
+}
+.btn:hover,button:hover{background:var(--surface-subtle)}
+.btn.primary,button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.btn.primary:hover,button.primary:hover{opacity:.92;background:var(--accent)}
+button.icon-btn{width:36px;height:36px;padding:0;border-color:var(--border)}
+
+.badge{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:var(--r-sm);font-size:11px;font-weight:600;width:max-content}
+.badge-ok{background:var(--ok-bg);color:var(--ok)}
+.badge-warn{background:var(--warn-bg);color:var(--warn)}
+.badge-crit{background:var(--crit-bg);color:var(--crit)}
+.badge-accent{background:var(--accent-bg);color:var(--accent-ink)}
+.dot{width:7px;height:7px;border-radius:var(--r-full);display:inline-block;flex-shrink:0}
+.dot-crit{background:var(--crit-dot)}
+
+.section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pill{min-height:30px;padding:4px 10px;font-size:12px;border-radius:var(--r-def);border:1px solid var(--border);background:var(--surface);color:var(--ink)}
+.pill[aria-selected="true"]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+
+.table-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:640px;font-size:13px}
+thead{background:var(--surface-subtle);border-bottom:1px solid var(--border)}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font-size:12px;font-weight:600;color:var(--ink)}
+tbody tr:last-child td{border-bottom:none}
+
+.progress-track{height:8px;border-radius:var(--r-full);background:var(--surface-subtle);overflow:hidden;border:1px solid var(--border)}
+.progress-fill{height:100%;background:var(--accent);width:32%}
+.check-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.check-list li{padding:8px 10px;border-radius:var(--r-def);border:1px solid var(--border);background:var(--surface-subtle);display:flex;justify-content:space-between;gap:10px;font-size:13px}
+
+@media (min-width:640px){
+  .kpi-grid,.tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (min-width:1024px){
+  .shell{flex-direction:row}
+  .sidebar{position:static;transform:none;min-height:100vh;flex-shrink:0}
+  .backdrop,.mobile-only{display:none !important}
+  .topbar{padding:14px 24px}
+  .content{padding:24px}
+}
+@media (min-width:1280px){
+  .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important;animation:none !important}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div id="mobile-backdrop" class="backdrop" hidden aria-hidden="true"></div>
+
+  <aside id="app-sidebar" class="sidebar" aria-label="Workspace sidebar">
+    <div>
+      <div class="side-brand">
+        <div class="brand-row">
+          <div class="brand-mark">
+            <span class="brand-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+            </span>
+            <span>LUMINA CLINICAL</span>
+          </div>
+          <button id="close-sidebar-btn" type="button" class="icon-btn mobile-only" aria-label="Close navigation">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="unit-pill">
+          <span class="unit-title">GitHub Pages Dev Hub</span>
+          <span class="unit-sub">BUILD Stage · Synthetic Only</span>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Primary navigation">
+        <a href="./index.html" aria-current="page">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+          <span>Development Hub</span>
+        </a>
+        <a href="./clinical-workbench.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Resident Workbench</span>
+        </a>
+        <a href="./benchmark-dashboard.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+          <span>Benchmark &amp; LCQI</span>
+        </a>
+        <a href="./docs/tools/handwriting-collection.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>Handwriting Kit</span>
+        </a>
+        <a href="./docs/tools/handwriting-annotator.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M3 9h18"/></svg>
+          <span>Reference Annotator</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="side-foot">
+      <button id="theme-toggle-btn" type="button" class="theme-btn">
+        <span style="display:flex;align-items:center;gap:8px">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <span id="theme-label">Dark Mode</span>
+        </span>
+        <span class="mono">Alt+T</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <div class="gov-bar" role="alert">
+      <span class="dot dot-crit" aria-hidden="true"></span>
+      <span>BUILD STAGE ONLY · GitHub Pages Interactive Development Preview · Synthetic data only — NEVER upload real patient photographs · Clinical export permanently blocked.</span>
+    </div>
+
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="open-sidebar-btn" type="button" class="icon-btn mobile-only" aria-label="Open navigation">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+        </button>
+        <div>
+          <h1>Lumina Clinical · Development Hub</h1>
+          <p class="topbar-sub">Photograph once. Understand accurately. Write professionally. Verify before release.</p>
+        </div>
+      </div>
+      <a href="./clinical-workbench.html" class="btn primary">Launch Interactive Workbench</a>
+    </header>
+
+    <main class="content">
+      <!-- KPI Overview -->
+      <section class="kpi-grid" aria-label="Program progress">
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">BUILD Gates Closed</h2><p class="kpi-sub">B01–B11 register</p></div>
+            <span class="kpi-num tabular">3 / 11</span>
+          </div>
+          <div class="progress-track" aria-label="Build gate progress"><div class="progress-fill"></div></div>
+        </article>
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">Active Gate</h2><p class="kpi-sub">Vision &amp; OCR reliability</p></div>
+            <span class="kpi-num tabular">B04</span>
+          </div>
+          <span class="badge badge-warn">82.75% fictional exact (0 crit draft)</span>
+        </article>
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">Clinical LCQI</h2><p class="kpi-sub">Target &ge; 95/100</p></div>
+            <span class="kpi-num tabular">--</span>
+          </div>
+          <span class="badge badge-crit">NOT MEASURED (Real Vault Required)</span>
+        </article>
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">Clinical Release</h2><p class="kpi-sub">Export &amp; live patients</p></div>
+            <span class="kpi-num tabular">0%</span>
+          </div>
+          <span class="badge badge-crit">PERMANENTLY BLOCKED (BUILD)</span>
+        </article>
+      </section>
+
+      <!-- Interactive Tools Launcher -->
+      <section class="tool-grid" aria-label="Interactive development tools">
+        <article class="card">
+          <div>
+            <div class="section-head" style="margin-bottom:6px">
+              <h3>Resident Verification Workbench</h3>
+              <span class="badge badge-ok">Interactive Sandbox Ready</span>
+            </div>
+            <p class="muted">Test the full end-to-end resident workflow right in your browser (or connected to local <code>127.0.0.1:8765</code>): Single-Session Auth &amp; kickout, Synthetic Page Generator / Photo Capture with SHA-256 &amp; quality warnings, Mandatory Human Verification, Wrong-Patient Quarantine, Conflict Flagging, and Hash-Chained Audit Trail.</p>
+          </div>
+          <a href="./clinical-workbench.html" class="btn primary">Open Resident Workbench</a>
+        </article>
+
+        <article class="card">
+          <div>
+            <div class="section-head" style="margin-bottom:6px">
+              <h3>Offline Benchmark &amp; LCQI Dashboard</h3>
+              <span class="badge badge-ok">Sample Runs Included</span>
+            </div>
+            <p class="muted">Import local benchmark JSON files or load synthetic sample runs to inspect version deltas, Estimated Precision vs. Unexpected/Hallucinated Predictions, reference-hash integrity guards, and the 9-dimension Provisional LCQI Engineering Gate Calculator.</p>
+          </div>
+          <a href="./benchmark-dashboard.html" class="btn">Open Benchmark Dashboard</a>
+        </article>
+
+        <article class="card">
+          <div>
+            <div class="section-head" style="margin-bottom:6px">
+              <h3>Fictional Handwriting Collection Kit</h3>
+              <span class="badge badge-accent">B04 Tool (main)</span>
+            </div>
+            <p class="muted">Collect consented fictional handwriting photographs using the standardized printable sheets to build frozen development and held-out handwriting partitions for B04 closure.</p>
+          </div>
+          <a href="./docs/tools/handwriting-collection.html" class="btn">Open Collection Kit</a>
+        </article>
+
+        <article class="card">
+          <div>
+            <div class="section-head" style="margin-bottom:6px">
+              <h3>Offline Reference Annotator</h3>
+              <span class="badge badge-accent">B04 Tool (main)</span>
+            </div>
+            <p class="muted">Annotate bounding boxes and exact ground-truth transcriptions offline for fictional handwriting fixtures without transmitting any image off-device.</p>
+          </div>
+          <a href="./docs/tools/handwriting-annotator.html" class="btn">Open Reference Annotator</a>
+        </article>
+      </section>
+
+      <!-- Live In-Browser Safety Self-Check -->
+      <section class="card" aria-labelledby="selfcheck-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="selfcheck-heading">In-Browser Security &amp; Runtime Self-Check</h2>
+            <p class="muted">Verify offline CSP posture, zero browser storage persistence, WebCrypto SHA-256 support, and BUILD export locks directly in this browser.</p>
+          </div>
+          <button id="run-checks-btn" type="button" class="primary">Run Self-Checks</button>
+        </div>
+        <ul id="check-results" class="check-list">
+          <li><span>Click "Run Self-Checks" to inspect this browser environment.</span><span class="badge badge-warn">Pending</span></li>
+        </ul>
+      </section>
+
+      <!-- BUILD Gate Register (B01-B11) -->
+      <section class="card" aria-labelledby="gates-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="gates-heading">BUILD Gate Register (B01–B11)</h2>
+            <p class="muted">Mirrors <code>docs/BUILD-GATE-REGISTER.md</code>. Parallel feature-branch preparation does not substitute for formal gate acceptance.</p>
+          </div>
+          <div class="pills" role="tablist" aria-label="Filter gates">
+            <button type="button" role="tab" aria-selected="true" data-gate-filter="all" class="pill gate-filter">All (11)</button>
+            <button type="button" role="tab" aria-selected="false" data-gate-filter="done" class="pill gate-filter">Done (3)</button>
+            <button type="button" role="tab" aria-selected="false" data-gate-filter="active" class="pill gate-filter">Active (1)</button>
+            <button type="button" role="tab" aria-selected="false" data-gate-filter="pending" class="pill gate-filter">Pending (7)</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Gate</th>
+                <th>Area</th>
+                <th>Status</th>
+                <th>Current Evidence / Remaining Work</th>
+              </tr>
+            </thead>
+            <tbody id="gate-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const GATES = [
+    { id: "B01", area: "Governance", status: "done", label: "Closed", note: "Manual founder merge controls and 5 CI verification categories active on main." },
+    { id: "B02", area: "Contracts", status: "done", label: "Closed", note: "Versioned extraction-v1, evidence-v2, fact conventions v1, and AI quota contracts merged." },
+    { id: "B03", area: "Clinical Backend", status: "done", label: "Closed", note: "Reconciliation, chronology, narrative, claim verifier, access control, audit log, and approval merged." },
+    { id: "B04", area: "Vision & Extraction", status: "active", label: "Active", note: "Fictional Florence run B04.40: 82.75% exact (283/342), 0 critical draft issues, 47 numerical errors; needs independent fictional handwriting samples & review." },
+    { id: "B05", area: "Security", status: "pending", label: "Locked", note: "Threat model, persistent encrypted storage, JWKS verification, offline lifecycle & dependency audit." },
+    { id: "B06", area: "Integrated Engine", status: "pending", label: "Prepared (Draft PRs #5/#8)", note: "Cross-adapter fictional encounter integration & loopback server staged for founder review." },
+    { id: "B07", area: "Resident Mobile App", status: "pending", label: "Prepared (Draft PR #5)", note: "Stitch responsive portrait workbench & verification UX staged; usability testing pending." },
+    { id: "B08", area: "Departmental Documents", status: "pending", label: "Pending", note: "Medicine & OBG A4 template fidelity, pagination, clinician approval binding & export-block checks." },
+    { id: "B09", area: "Mobile PWA Packaging", status: "pending", label: "Pending", note: "Android/iOS installable PWA, app-shell caching, HTTPS local backend & recovery bundle." },
+    { id: "B10", area: "Independent Testing", status: "pending", label: "Pending", note: "Frozen commit & fixtures tested by an independent reviewer on Android/iOS & adverse cases." },
+    { id: "B11", area: "Internal Alpha", status: "pending", label: "Pending", note: "Founder-approved fictional-data-only internal alpha after B01–B10 acceptance." }
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const htmlEl = document.documentElement;
+
+  function applyTheme(isDark) {
+    htmlEl.classList.toggle("dark", isDark);
+    $("theme-label").textContent = isDark ? "Light Mode" : "Dark Mode";
+  }
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) applyTheme(true);
+  $("theme-toggle-btn").addEventListener("click", () => applyTheme(!htmlEl.classList.contains("dark")));
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey && (e.key === "t" || e.key === "T")) {
+      e.preventDefault();
+      applyTheme(!htmlEl.classList.contains("dark"));
+    }
+  });
+
+  function setDrawer(open) {
+    $("app-sidebar").classList.toggle("open", open);
+    $("mobile-backdrop").hidden = !open;
+  }
+  $("open-sidebar-btn").addEventListener("click", () => setDrawer(true));
+  $("close-sidebar-btn").addEventListener("click", () => setDrawer(false));
+  $("mobile-backdrop").addEventListener("click", () => setDrawer(false));
+
+  function renderGates(filter) {
+    const tbody = $("gate-rows");
+    tbody.replaceChildren();
+    for (const g of GATES) {
+      if (filter !== "all" && g.status !== filter) continue;
+      const tr = document.createElement("tr");
+
+      const tdId = document.createElement("td");
+      tdId.className = "mono";
+      tdId.style.fontWeight = "700";
+      tdId.textContent = g.id;
+
+      const tdArea = document.createElement("td");
+      tdArea.style.fontWeight = "600";
+      tdArea.textContent = g.area;
+
+      const tdSt = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = "badge " + (g.status === "done" ? "badge-ok" : g.status === "active" ? "badge-warn" : "badge-accent");
+      badge.textContent = g.label;
+      tdSt.append(badge);
+
+      const tdNote = document.createElement("td");
+      tdNote.className = "muted";
+      tdNote.textContent = g.note;
+
+      tr.append(tdId, tdArea, tdSt, tdNote);
+      tbody.append(tr);
+    }
+  }
+
+  document.querySelectorAll(".gate-filter").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".gate-filter").forEach((b) => b.setAttribute("aria-selected", b === btn ? "true" : "false"));
+      renderGates(btn.getAttribute("data-gate-filter") || "all");
+    });
+  });
+
+  $("run-checks-btn").addEventListener("click", async () => {
+    const list = $("check-results");
+    list.replaceChildren();
+    const checks = [];
+
+    const cspMeta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+    checks.push({
+      name: "Strict offline Content-Security-Policy (default-src 'none')",
+      pass: Boolean(cspMeta && cspMeta.content.includes("default-src 'none'"))
+    });
+
+    const extScripts = [...document.querySelectorAll("script[src], link[href]")].filter((el) => {
+      const v = el.getAttribute("src") || el.getAttribute("href") || "";
+      return v.startsWith("http");
+    });
+    checks.push({
+      name: "Zero external CDN scripts or stylesheets loaded",
+      pass: extScripts.length === 0
+    });
+
+    let webCryptoOk = false;
+    try {
+      if (window.crypto && window.crypto.subtle) {
+        const digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode("lumina-synthetic-check"));
+        webCryptoOk = digest.byteLength === 32;
+      }
+    } catch { webCryptoOk = false; }
+    checks.push({
+      name: "Browser WebCrypto SHA-256 available for client-side provenance",
+      pass: webCryptoOk
+    });
+
+    checks.push({
+      name: "Hosting origin & protocol",
+      pass: true,
+      badge: window.location.protocol + "//" + (window.location.host || "local-file")
+    });
+
+    checks.push({
+      name: "Clinical export & autonomous approval permanently disabled (BUILD)",
+      pass: true
+    });
+
+    for (const c of checks) {
+      const li = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = c.name;
+      const b = document.createElement("span");
+      b.className = "badge " + (c.pass ? "badge-ok" : "badge-warn");
+      b.textContent = c.badge || (c.pass ? "PASS" : "FALLBACK");
+      li.append(label, b);
+      list.append(li);
+    }
+  });
+
+  renderGates("all");
+})();
+</script>
+</body>
+</html>

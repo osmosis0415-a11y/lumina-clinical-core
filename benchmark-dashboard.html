@@ -182,11 +182,15 @@ tbody tr:last-child td{border-bottom:none}
       </div>
 
       <nav class="nav" aria-label="Primary navigation">
-        <a href="/">
+        <a href="./index.html">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+          <span>Development Hub</span>
+        </a>
+        <a href="./clinical-workbench.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
           <span>Resident Workbench</span>
         </a>
-        <a href="/dashboard" aria-current="page">
+        <a href="./benchmark-dashboard.html" aria-current="page">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
           <span>Benchmark &amp; LCQI</span>
         </a>
@@ -289,6 +293,7 @@ tbody tr:last-child td{border-bottom:none}
             Import local benchmark JSON files
             <input id="files" type="file" multiple accept=".json">
           </label>
+          <button id="load-sample" type="button">Load Synthetic Sample Runs</button>
           <button id="clear" type="button">Clear view</button>
         </div>
         <p id="status" role="status" class="muted">Not measured. No metrics files loaded.</p>
@@ -587,6 +592,38 @@ tbody tr:last-child td{border-bottom:none}
     renderRuns();
     $("status").textContent = runs.length + " run(s) loaded; " + rejected + " rejected. Files are read locally only.";
   });
+
+  const loadSampleBtn = $("load-sample");
+  if (loadSampleBtn) {
+    loadSampleBtn.addEventListener("click", () => {
+      const sampleHash = "f1e2d3c4b5a697887766554433221100f1e2d3c4b5a697887766554433221100";
+      const samples = [
+        {
+          schema: 1,
+          version: "SYNTH-EXAMPLE-A (baseline)",
+          timestamp: "2026-12-13T10:00:00Z",
+          reference_hash: sampleHash,
+          totals: { total: 20, correct: 16, missing: 2, incorrect: 2, critical_errors: 2 },
+          categories: { lab: { total: 10, correct: 8, critical_errors: 1 }, medication: { total: 10, correct: 8, critical_errors: 1 } },
+          unexpected_predictions: 6
+        },
+        {
+          schema: 1,
+          version: "SYNTH-EXAMPLE-B (hardened)",
+          timestamp: "2026-12-14T10:00:00Z",
+          reference_hash: sampleHash,
+          totals: { total: 20, correct: 19, missing: 1, incorrect: 0, critical_errors: 0 },
+          categories: { lab: { total: 10, correct: 10, critical_errors: 0 }, medication: { total: 10, correct: 9, critical_errors: 0 } },
+          unexpected_predictions: 0
+        }
+      ];
+      for (const s of samples) {
+        if (validateBenchmarkRun(s)) runs.push(s);
+      }
+      renderRuns();
+      $("status").textContent = runs.length + " synthetic example run(s) loaded (FICTIONAL DEMO ONLY — NOT CLINICAL PERFORMANCE).";
+    });
+  }
 
   $("clear").addEventListener("click", () => {
     runs.length = 0;

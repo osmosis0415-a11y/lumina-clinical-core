@@ -515,6 +515,9 @@ class _LuminaRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
+        if path in {"/index.html", "/hub"}:
+            self._send_html_file("index.html")
+            return
         if path in {"/", "/workbench", "/clinical-workbench.html"}:
             self._send_html_file("clinical-workbench.html")
             return
