@@ -47,17 +47,27 @@ jobs:
           python -m pip install 'transformers==4.57.6' 'safetensors==0.7.0' 'Pillow==13.0.0'
           python -m pip check
           python -m pip freeze > "$RUNNER_TEMP/b04-doc-report/packages.txt"
-      - name: Benchmark SmolVLM
-        id: smol
-        continue-on-error: true
-        run: |
-          bash scripts/b04_document_worker.sh smolvlm
       - name: Benchmark native Florence-2
         id: florence
-        if: ${{ !cancelled() && steps.smol.outcome != 'skipped' }}
         continue-on-error: true
         run: |
           bash scripts/b04_document_worker.sh florence
+      - name: Benchmark SmolVLM
+        id: smol
+        if: ${{ !cancelled() && steps.florence.outcome != 'skipped' }}
+        continue-on-error: true
+        run: |
+          bash scripts/b04_document_worker.sh smolvlm
+      - name: Report actual worker outcomes
+        if: ${{ !cancelled() }}
+        env:
+          FLORENCE_OUTCOME: ${{ steps.florence.outcome }}
+          SMOL_OUTCOME: ${{ steps.smol.outcome }}
+        run: |
+          printf 'Florence-2: %s\nSmolVLM: %s\n' "$FLORENCE_OUTCOME" "$SMOL_OUTCOME"
+          if [ "$FLORENCE_OUTCOME" != success ] || [ "$SMOL_OUTCOME" != success ]; then
+            echo '::warning::At least one worker did not complete; partial measurements are not a matched comparison.'
+          fi
       - name: Assemble comparison
         if: ${{ !cancelled() }}
         run: |
