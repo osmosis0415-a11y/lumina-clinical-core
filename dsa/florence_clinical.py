@@ -44,7 +44,7 @@ def clinical_flags(text):
 
 def explicit_identity(text):
     # Narrow anchored labels only; never infer identity from a number or a name-like word.
-    m=re.fullmatch(r"\s*(UHID|MRN|IP\s*(?:NO|NUMBER))\s*[:#]?\s+([A-Za-z0-9][A-Za-z0-9._/-]{0,79})\s*",text,re.I)
+    m=re.fullmatch(r"\s*(UHID|MRN|IP\s*(?:NO|NUMBER))(?:\s*[:#]\s*|\s+)([A-Za-z0-9][A-Za-z0-9._/-]{0,79})\s*",text,re.I)
     if not m: return None
     return ("patient.ip_number" if m.group(1).upper().startswith("IP") else "patient.uhid",m.group(2))
 
