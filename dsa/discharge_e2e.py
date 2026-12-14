@@ -57,7 +57,8 @@ def case_pages(days):
         yield {**doc,"id":"day-"+str(doc["day"])}
     yield boundary(days,True)
 
-def run(directory,report,days):
+def run(directory,report,days,*,second_pass=False):
+    if type(second_pass) is not bool:raise ValueError('INVALID_SECOND_PASS')
     report=Path(report);report.mkdir(parents=True,exist_ok=True)
     t=time.perf_counter();adapter=TurboAdapter.from_local_model(directory,cpu_threads=2,cache_entries=0)
     setup=time.perf_counter()-t
@@ -87,6 +88,18 @@ def run(directory,report,days):
                 "metrics":evaluate(doc["reference"],pred,localization_supported=True),
                 "spatial_numeric":spatial_numeric_errors(doc["reference"],pred)})
             write(report/f"partial-e2e-{days}.json",{"rows":rows,"complete":False})
+        reread_summary=None
+        if second_pass:
+            # Explicit benchmark-only budget, outside the clinical gateway; no evidence produced.
+            from dsa.reread_evaluation import evaluate_second_pass,summarize_second_pass
+            t=time.perf_counter(); alternatives=[]
+            for doc,row in zip(docs,rows):
+                outcome=evaluate_second_pass(doc['image'],row['predictions'],adapter.transport.recognize,doc['reference'])
+                alternatives.append(outcome)
+                row['second_pass_experiment']=outcome
+                write(report/f'partial-e2e-{days}.json',{'rows':rows,'complete':False})
+            reread_summary=summarize_second_pass(alternatives)
+            reread_summary['seconds']=time.perf_counter()-t
         assert not store.facts(user)
         t=time.perf_counter();extraction=extract_case(user,record,reg,sources);extraction_seconds=time.perf_counter()-t
         transcript=extraction["transcript"];review=extraction["review"]
@@ -134,10 +147,14 @@ def run(directory,report,days):
             "scripted_rejected":rejected,"oracle_rejections":oracle_rejections,"timeline_dated_groups":len(timeline["dated"]),
             "draft":draft,"readiness":readiness,"peak_rss_kib":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
             "B04_eligible":False,"clinical_release_allowed":False}
+        if second_pass:
+            result["second_pass_experiment"]=reread_summary
+            print("Second-pass counterfactual (not clinical output):",reread_summary)
         write(report/f"e2e-{days}.json",result)
         print(f"{days} days: {len(rows)} pages; {promoted} promoted; {rejected} rejected; {draft['verification']['critical_count']} critical draft issues; export blocked")
         return result
 
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("directory");p.add_argument("report");p.add_argument("days",type=int,choices=DURATIONS)
-    a=p.parse_args();run(a.directory,a.report,a.days)
+    p.add_argument("--second-pass",action="store_true",help="fictional counterfactual reread benchmark only")
+    a=p.parse_args();run(a.directory,a.report,a.days,second_pass=a.second_pass)
