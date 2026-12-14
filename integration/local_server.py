@@ -27,7 +27,6 @@ from dsa.benchmark import evaluate as evaluate_benchmark
 from dsa.evidence_ledger import Fact
 from dsa.local_vision import MAX_IMAGE_BYTES
 from dsa.quality_gate import assess_quality
-from integration import INTEGRATION_VERSION
 from integration.auth_session import (
     AuthSession,
     EncounterAssignment,
@@ -48,6 +47,7 @@ from integration.security_headers import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+INTEGRATION_VERSION = "antigravity-integration/0.1.0-build"
 MAX_JSON_BODY_BYTES = 18 * 1024 * 1024  # Accommodates base64-encoded 12 MiB image
 
 
