@@ -23,8 +23,9 @@ async function api(method, path, body) {
   throw e;
 }
 /* runs one action at a time and shows any error */
-async function act(fn, button) {
-  if (busy) return;
+let running = Promise.resolve();
+function act(fn, button) { return busy ? undefined : running = doAct(fn, button); }
+async function doAct(fn, button) {
   busy = true; say(''); if (button) button.disabled = true;
   try { return await fn(); } catch (e) { say(e.message); if (e.status === 409 && c) await refresh().catch(() => {}); } finally { busy = false; if (button?.isConnected) button.disabled = false; }
 }
@@ -201,7 +202,7 @@ function summary() {
 }
 /* saves in order, without redrawing under the person's cursor */
 let saving = Promise.resolve();
-const save = body => saving = saving.then(async () => { try { say(''); c = await api('PATCH', '/cases/' + c.id, body); const el = document.activeElement; if (!main.contains(el) || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) draw(); } catch (e) { say(e.message); } });
+const save = body => saving = saving.then(async () => { try { say(''); c = await api('PATCH', '/cases/' + c.id, body); stale = true; catchUp(); } catch (e) { say(e.message); } });
 const ask = (html, fn) => { dlg.innerHTML = `<form id="q">${html}</form>`; $('#q').onsubmit = e => { e.preventDefault(); if (e.submitter?.value === 'no') return dlg.close(); act(async () => { try { await fn(); } finally { if (dlg.open) dlg.close(); } }); }; dlg.showModal(); };
 async function getWord() {
   const u = URL.createObjectURL(await api('GET', `/cases/${c.id}/word`)), a = document.createElement('a');
@@ -226,7 +227,7 @@ const showPassword = r => { dlg.innerHTML = `<h3>Temporary password for ${esc(r.
 const NO = '<button value="no" formnovalidate>Cancel</button>';
 const DO = {
   install: async () => { const p = installer; installer = null; if (p) { p.prompt(); await p.userChoice; } $('#inst').innerHTML = installBox(); },
-  home: () => act(home), out: () => act(async () => { await api('POST', '/logout'); reset(); signIn(); }),
+  home: () => running.then(() => act(home)),   /* waits its turn, so a tap on Back is never lost */ out: () => running.then(() => act(async () => { await api('POST', '/logout'); reset(); signIn(); })),
   new: () => ask(`<h3>New case</h3><label>Patient name<input id="nm" autocomplete="off" maxlength="200"></label><label>IP number<input id="ip" autocomplete="off" maxlength="80"></label><div class="row"><button class="pri">Start</button>${NO}</div>`, async () => { const r = await api('POST', '/cases', {name: $('#nm').value, ipno: $('#ip').value}); dlg.close(); await openCase(r.id); }),
   case: d => act(() => openCase(d.i)), go: async d => { await saving; view = d.k; say(''); draw(); scrollTo(0, 0); },
   read: (d, b) => act(readAll, b), hide: d => act(() => hide(+d.i)), unwait: d => { URL.revokeObjectURL(waiting.splice(+d.i, 1)[0].url); draw(); },
@@ -250,7 +251,15 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 main.addEventListener('input', e => { if (e.target.dataset.v) typed.set(e.target.dataset.v, e.target.value); });
 addEventListener('beforeunload', e => { if (waiting.length) e.preventDefault(); });
 /* the summary redraws once the person leaves a field */
-main.addEventListener('focusout', () => setTimeout(() => saving.then(() => { if (c && view === 'summary' && !busy && !dlg.open && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) { const w = $('#who')?.value, y = scrollY; draw(); if (w) $('#who').value = w; scrollTo(0, y); } }), 200));
+let stale = false, pressing = false;
+addEventListener('pointerdown', () => { pressing = true; }, true);
+for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => setTimeout(() => { pressing = false; catchUp(); }, 50), true);   // after the click has landed
+function catchUp() {
+  if (!stale || pressing || busy || dlg.open || !c || view !== 'summary' || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
+  stale = false;
+  const who = $('#who')?.value, y = scrollY; draw(); if (who && $('#who')) $('#who').value = who; scrollTo(0, y);
+}
+main.addEventListener('focusout', () => setTimeout(() => saving.then(catchUp), 50));
 
 (async () => {
   navigator.serviceWorker?.register('/sw.js').catch(() => {});
