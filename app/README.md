@@ -10,7 +10,17 @@ Photograph the case sheet, check every fact, get the consultant's approval, down
 | Clinical rules and summary assembly | `lumina/clinical.py` |
 | Encryption, passwords, activity log | `lumina/security.py` |
 
-## Put it on a server
+## Put it online from a phone (Render)
+
+`render.yaml` in the repository root describes one web service and one database in Singapore. Both are paid.
+
+1. In Render, choose **New > Blueprint** and pick this repository and branch.
+2. Paste the Anthropic API key when asked. Leave the hospital approval empty until there is one.
+3. When it is live, open the web service's **Environment** page. Copy `LUMINA_SETUP_CODE`. Also save `LUMINA_DATA_KEYS` somewhere safe outside Render: without it, no record can ever be read again.
+4. Open the app's address, enter the setup code and create the administrator.
+5. Add your doctors, sign in as one of them, and tap **Install app** (Android) or Share > Add to Home Screen (iPhone, in Safari).
+
+## Put it on your own server
 
 Needs a Linux server with Docker, a domain name pointing at it, and an Anthropic API key.
 

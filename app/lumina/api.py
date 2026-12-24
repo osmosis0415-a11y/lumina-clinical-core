@@ -1,7 +1,10 @@
 """The web server: sign-in, cases, review, approval and administration."""
 import datetime as dt
 import hashlib
+import hmac
 import secrets
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
@@ -9,10 +12,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import IntegrityError
 
 from . import ai, clinical, config, images, word
 from .db import (Case, Fact, FactEvent, Institution, Login, Member, Page, Quota, Usage, User, make_engine,
                  make_sessions, new_id, now)
+from .worker import Worker
 from .security import (Vault, audit, audit_intact, find_login, hash_password, password_problem, start_login,
                        try_password)
 
@@ -31,6 +36,14 @@ class Body(BaseModel):
 
 class SignIn(BaseModel):
     username: str = Field(max_length=80)
+    password: str = Field(max_length=200)
+
+
+class Setup(BaseModel):
+    code: str = Field(max_length=200)
+    hospital: str = Field(min_length=2, max_length=200)
+    name: str = Field(min_length=1, max_length=200)
+    username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._@-]+$")
     password: str = Field(max_length=200)
 
 
@@ -101,7 +114,19 @@ def create_app(settings=None, provider=None, sessions=None):
     s = settings or config.from_env()
     sessions = sessions or make_sessions(make_engine(s.database_url))
     vault, provider = Vault(s.data_keys), provider or ai.make(s)
-    app = FastAPI(title="Lumina Clinical", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @asynccontextmanager
+    async def lifespan(_):
+        stop, thread = threading.Event(), None
+        if s.worker_inside:
+            thread = threading.Thread(target=Worker(s, sessions, provider).run, args=(stop,), daemon=True)
+            thread.start()
+        yield
+        stop.set()
+        if thread:
+            thread.join(20)              # an unfinished page is picked up again after its lease ends
+
+    app = FastAPI(title="Lumina Clinical", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -219,6 +244,40 @@ def create_app(settings=None, provider=None, sessions=None):
     def set_cookie(response, token):
         response.set_cookie(COOKIE, token, max_age=s.session_hours * 3600, httponly=True, secure=s.cookie_secure,
                             samesite="strict", path="/")
+
+    @app.get("/api/setup")
+    def setup_needed(db=Depends(database)):
+        return {"needed": bool(s.setup_code) and db.scalar(select(func.count()).select_from(Institution)) == 0}
+
+    setup_tries = {"left": 10}           # then a restart is needed, so the code cannot be guessed
+
+    @app.post("/api/setup")
+    def setup(body: Setup, response: Response):
+        if not s.setup_code or setup_tries["left"] <= 0:
+            fail(403, "Setup is closed.")
+        if not hmac.compare_digest(body.code.strip().encode(), s.setup_code.encode()):
+            setup_tries["left"] -= 1
+            fail(403, "That setup code is wrong.")
+        username = body.username.lower()
+        problem = password_problem(body.password, username)
+        if problem:
+            fail(422, problem)
+        try:
+            with sessions.begin() as db:
+                if db.scalar(select(func.count()).select_from(Institution)):
+                    fail(409, "Setup is already done. Sign in instead.")
+                # a fixed id: if two people finish at the same moment, the second one is refused
+                db.add(Institution(id="first", name=body.hospital.strip()))
+                db.flush()
+                user = User(id=new_id(), inst="first", username=username, name=body.name.strip(), role="admin",
+                            pw=hash_password(body.password), must_change=False)
+                db.add(user)
+                db.flush()
+                record(db, user, "hospital.created", "first")
+                set_cookie(response, start_login(db, user, s.session_hours))
+                return me_out(db, user)
+        except IntegrityError:
+            fail(409, "Setup is already done. Sign in instead.")
 
     @app.post("/api/login")
     def login(body: SignIn, response: Response):

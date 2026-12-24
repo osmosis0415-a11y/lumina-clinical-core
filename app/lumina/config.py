@@ -30,6 +30,8 @@ class Settings:
     idle_minutes: int = 30
     retention_days: int = 30
     max_pages: int = 60
+    setup_code: str = field(default="", repr=False)    # lets the first administrator be created in the browser
+    worker_inside: bool = False             # read pages inside the web server, for one-service hosting
     approval: str = ""                      # reference of the hospital's written approval
 
     @property
@@ -42,6 +44,8 @@ class Settings:
             raise ConfigError("LUMINA_DATA_KEYS is missing. Run: python -m lumina.cli keys")
         if len(self.audit_key) < 32:
             raise ConfigError("LUMINA_AUDIT_KEY is missing or too short. Run: python -m lumina.cli keys")
+        if self.setup_code and len(self.setup_code) < 12:
+            raise ConfigError("LUMINA_SETUP_CODE must have at least 12 characters")
         if not self.anthropic_key:
             raise ConfigError("ANTHROPIC_API_KEY is missing")
         if not self.database_url.startswith("postgresql"):
@@ -49,11 +53,20 @@ class Settings:
         return self
 
 
+def database_address(url):
+    """Hosts hand out postgres:// addresses; the driver needs its own name in them."""
+    for start in ("postgres://", "postgresql://"):
+        if url.startswith(start):
+            return "postgresql+psycopg://" + url[len(start):]
+    return url
+
+
 def from_env():
     env = os.environ.get
     return Settings(
-        database_url=env("DATABASE_URL", ""),
-        data_keys=tuple(k.strip() for k in env("LUMINA_DATA_KEYS", "").split(",") if k.strip()),
+        database_url=database_address(env("DATABASE_URL", "")),
+        data_keys=tuple(k.strip().replace("+", "-").replace("/", "_")      # hosts generate the other base64 alphabet
+                        for k in env("LUMINA_DATA_KEYS", "").split(",") if k.strip()),
         audit_key=env("LUMINA_AUDIT_KEY", ""),
         anthropic_key=env("ANTHROPIC_API_KEY", ""),
         model_first=env("LUMINA_MODEL_FIRST", "claude-opus-5-6"),
@@ -62,5 +75,7 @@ def from_env():
         idle_minutes=_int("LUMINA_IDLE_MINUTES", 30, 5, 720),
         retention_days=_int("LUMINA_RETENTION_DAYS", 30, 1, 3650),
         max_pages=_int("LUMINA_MAX_PAGES", 60, 1, 300),
+        setup_code=env("LUMINA_SETUP_CODE", "").strip(),
+        worker_inside=env("LUMINA_WORKER_INSIDE", "") == "1",
         approval=env("LUMINA_HOSPITAL_APPROVAL", ""),
     ).check()

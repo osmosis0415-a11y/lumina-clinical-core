@@ -9,7 +9,7 @@ Prepared 25 December 2026. The founder asked Claude to build the complete app an
 | 1 | App: phone app, server, database, sign-in, review, approval, Word file | Claude | **Built**, in `app/`. Tested with a stubbed reader |
 | 2 | Encryption, access rules, activity log, limits, retention, backups, deployment files | Claude | **Built.** Containers not yet run on a server |
 | 3 | Make the repository private | Sriram | GitHub shows "Private" |
-| 4 | API key with a monthly spending limit, server, domain | Sriram | `https://` address opens |
+| 4 | API key with a monthly spending limit, Render account (or own server and domain) | Sriram | `https://` address opens |
 | 5 | Install, first administrator, restore practice | Claude with Sriram | A backup restored successfully |
 | 6 | Accuracy test: at least 30 handwritten sheets from at least 5 writers, names never included | Sriram and residents | Error rate for drugs, doses and lab values written down |
 | 7 | Prompt and image fixes from the accuracy results | GPT | Same sheets re-read, fewer errors, none hidden |

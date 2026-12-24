@@ -30,10 +30,25 @@ async function act(fn, button) {
 }
 function reset() { me = c = null; clearTimeout(timer); waiting.forEach(w => URL.revokeObjectURL(w.url)); waiting = []; open.clear(); typed.clear(); if (dlg.open) dlg.close(); dlg.innerHTML = $('#top').innerHTML = main.innerHTML = ''; }
 
+/* ---- install on the home screen */
+let installer = null;
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installBox = () => installed() ? '' : installer ? '<div class="row"><button data-a="install">Install app</button></div>' : isApple ? '<p class="soft gap">To install: open this page in Safari, tap Share, then Add to Home Screen.</p>' : '';
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; const b = $('#inst'); if (b) b.innerHTML = installBox(); });
+addEventListener('appinstalled', () => { installer = null; const b = $('#inst'); if (b) b.innerHTML = ''; });
+
+/* ---- first-time setup */
+function setup() {
+  main.innerHTML = `<h1>Set up Lumina</h1><p class="gap">This makes the first administrator. Administrators add doctors but cannot open cases, so give yourself a separate doctor account afterwards.</p>
+  <form id="f"><label>Setup code<input id="sc" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><label>Hospital<input id="sh" minlength="2" maxlength="200" required></label><label>Your name<input id="sn" maxlength="200" required></label><label>Username<input id="su" autocomplete="username" autocapitalize="none" pattern="[A-Za-z0-9._@\\-]{3,80}" title="3 or more letters, digits, dots, dashes" required></label><label>Password, at least 12 characters<input id="sp" type="password" autocomplete="new-password" minlength="12" required></label><button class="pri">Create administrator</button></form>`;
+  $('#f').onsubmit = e => { e.preventDefault(); act(async () => { me = await api('POST', '/setup', {code: $('#sc').value, hospital: $('#sh').value, name: $('#sn').value, username: $('#su').value, password: $('#sp').value}); await home(); }, $('#f button')); };
+}
+
 /* ---- sign in */
 function signIn() {
   main.innerHTML = `<h1>Lumina Clinical</h1><p class="gap">Sign in with the account your hospital gave you.</p>
-  <form id="f"><label>Username<input id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label>Password<input id="p" type="password" autocomplete="current-password" required></label><button class="pri">Sign in</button></form>`;
+  <form id="f"><label>Username<input id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label>Password<input id="p" type="password" autocomplete="current-password" required></label><button class="pri">Sign in</button></form><div id="inst">${installBox()}</div>`;
   $('#f').onsubmit = e => { e.preventDefault(); act(async () => { me = await api('POST', '/login', {username: $('#u').value, password: $('#p').value}); home(); }, $('#f button')); };
 }
 function newPassword() {
@@ -210,6 +225,7 @@ const showPassword = r => { dlg.innerHTML = `<h3>Temporary password for ${esc(r.
 /* ---- buttons */
 const NO = '<button value="no" formnovalidate>Cancel</button>';
 const DO = {
+  install: async () => { const p = installer; installer = null; if (p) { p.prompt(); await p.userChoice; } $('#inst').innerHTML = installBox(); },
   home: () => act(home), out: () => act(async () => { await api('POST', '/logout'); reset(); signIn(); }),
   new: () => ask(`<h3>New case</h3><label>Patient name<input id="nm" autocomplete="off" maxlength="200"></label><label>IP number<input id="ip" autocomplete="off" maxlength="80"></label><div class="row"><button class="pri">Start</button>${NO}</div>`, async () => { const r = await api('POST', '/cases', {name: $('#nm').value, ipno: $('#ip').value}); dlg.close(); await openCase(r.id); }),
   case: d => act(() => openCase(d.i)), go: async d => { await saving; view = d.k; say(''); draw(); scrollTo(0, 0); },
@@ -238,6 +254,6 @@ main.addEventListener('focusout', () => setTimeout(() => saving.then(() => { if 
 
 (async () => {
   navigator.serviceWorker?.register('/sw.js').catch(() => {});
-  try { me = await api('GET', '/me'); } catch (e) { signIn(); if (e.status !== 401) say(e.message); return; }
+  try { me = await api('GET', '/me'); } catch (e) { const s = await api('GET', '/setup').catch(() => ({})); s.needed ? setup() : signIn(); if (e.status !== 401) say(e.message); return; }
   act(home);
 })();

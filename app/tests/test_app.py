@@ -336,3 +336,60 @@ def test_keys_can_be_rotated():
     old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
     blob = Vault([old]).seal("x")
     assert Vault([new]).open(Vault([new, old]).rotate(blob)) == "x"
+
+
+def test_first_administrator_can_be_made_once_in_the_browser(world):
+    from dataclasses import replace
+    from fastapi.testclient import TestClient
+    from lumina.api import create_app
+    from lumina.db import Institution, User
+    app = create_app(replace(world.settings, setup_code="setup-code-123"), Fake(), world.sessions)
+    c = TestClient(app, headers={"x-lumina": "1"})
+    body = {"code": "setup-code-123", "hospital": "New H", "name": "A", "username": "Boss", "password": PW}
+    assert not c.get("/api/setup").json()["needed"] and c.post("/api/setup", json=body).status_code == 409
+    with world.sessions.begin() as db:
+        for table in (Audit, User, Institution):
+            for row in db.scalars(select(table)):
+                db.delete(row)
+            db.flush()
+    assert c.get("/api/setup").json()["needed"]
+    assert c.post("/api/setup", json={**body, "code": "wrong"}).status_code == 403
+    assert c.post("/api/setup", json={**body, "password": "short"}).status_code == 422
+    assert c.post("/api/setup", json=body).json()["role"] == "admin"
+    assert c.get("/api/admin").status_code == 200 and not c.get("/api/setup").json()["needed"]
+    assert c.post("/api/setup", json=body).status_code == 409
+    for _ in range(12):
+        c.post("/api/setup", json={**body, "code": "wrong"})
+    assert c.post("/api/setup", json=body).json()["detail"] == "Setup is closed."
+    assert world.client().post("/api/setup", json=body).status_code == 403          # no code set, no setup
+
+
+def test_reading_inside_the_web_server(world):
+    import time
+    from dataclasses import replace
+    from fastapi.testclient import TestClient
+    from lumina.api import create_app
+    with TestClient(create_app(replace(world.settings, worker_inside=True), Fake(), world.sessions), headers={"x-lumina": "1"}) as c:
+        c.post("/api/login", json={"username": "a-resident", "password": PW})
+        case = c.post("/api/cases", json={"name": "x"}).json()["id"]
+        c.post(f"/api/cases/{case}/pages", files={"photo": ("p.jpg", photo())})
+        c.post(f"/api/cases/{case}/read")
+        for _ in range(60):
+            if c.get(f"/api/cases/{case}").json()["pages"][0]["status"] == "done":
+                break
+            time.sleep(0.2)
+        else:
+            pytest.fail("page was not read")
+
+
+def test_database_addresses():
+    assert config.database_address("postgres://a@b/c") == config.database_address("postgresql://a@b/c") == "postgresql+psycopg://a@b/c"
+
+
+def test_keys_generated_by_a_host_work(monkeypatch):
+    import base64
+    for k, v in {"LUMINA_AUDIT_KEY": "a" * 40, "ANTHROPIC_API_KEY": "k", "DATABASE_URL": "postgres://x/y"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("LUMINA_DATA_KEYS", base64.b64encode(b"\xfb\xff" * 16).decode())
+    vault = Vault(config.from_env().data_keys)
+    assert vault.open(vault.seal("x")) == "x"

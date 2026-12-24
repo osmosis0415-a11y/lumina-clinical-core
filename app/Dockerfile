@@ -9,4 +9,4 @@ COPY lumina lumina
 COPY web web
 RUN useradd --system --uid 10001 lumina
 USER 10001
-CMD ["uvicorn", "lumina.serve:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--no-access-log"]
+CMD ["sh", "-c", "exec uvicorn lumina.serve:app --host 0.0.0.0 --port ${PORT:-8000} --no-access-log"]
