@@ -1,0 +1,243 @@
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const main = $('#main'), dlg = $('#dlg');
+const SECTIONS = {stay: 'Admission details', allergy: 'Allergies', diagnosis: 'Diagnosis', complaints: 'Presenting complaints and history', past: 'Past, personal and family history', exam: 'Examination', investigations: 'Investigations', procedures: 'Procedures and operations', treatment: 'Treatment given', course: 'Course in hospital', condition: 'Condition at discharge', dcmeds: 'Discharge medicines', advice: 'Discharge advice', followup: 'Follow-up'};
+const IDENTITY = {name: 'Patient name', ipno: 'IP number', dept: 'Department', consultant: 'Consultant'};
+let me = null, c = null, view = 'photos', timer = 0, busy = false, onlyLeft = false, addTo = 'stay';
+let waiting = [];                 // photos on this phone, not uploaded yet; kept in memory only
+const open = new Map(), typed = new Map();
+
+const say = t => { const m = $('#msg'); m.textContent = t || ''; m.hidden = !t; if (t) m.scrollIntoView({block: 'nearest'}); };
+
+async function api(method, path, body) {
+  const form = body instanceof FormData;
+  let r;
+  try {
+    r = await fetch('/api' + path, {method, headers: {'x-lumina': '1', ...(body && !form ? {'content-type': 'application/json'} : {})}, body: form ? body : body && JSON.stringify(body)});
+  } catch { throw Error('No connection. Check your internet and try again.'); }
+  if (r.ok) return r.headers.get('content-type')?.startsWith('application/json') ? r.json() : r.blob();
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && me) { reset(); signIn(); }
+  const e = Error(typeof d.detail === 'string' ? d.detail : 'Something was not filled in correctly.');
+  e.status = r.status;
+  throw e;
+}
+/* runs one action at a time and shows any error */
+async function act(fn, button) {
+  if (busy) return;
+  busy = true; say(''); if (button) button.disabled = true;
+  try { return await fn(); } catch (e) { say(e.message); if (e.status === 409 && c) await refresh().catch(() => {}); } finally { busy = false; if (button?.isConnected) button.disabled = false; }
+}
+function reset() { me = c = null; clearTimeout(timer); waiting.forEach(w => URL.revokeObjectURL(w.url)); waiting = []; open.clear(); typed.clear(); if (dlg.open) dlg.close(); dlg.innerHTML = $('#top').innerHTML = main.innerHTML = ''; }
+
+/* ---- sign in */
+function signIn() {
+  main.innerHTML = `<h1>Lumina Clinical</h1><p class="gap">Sign in with the account your hospital gave you.</p>
+  <form id="f"><label>Username<input id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label>Password<input id="p" type="password" autocomplete="current-password" required></label><button class="pri">Sign in</button></form>`;
+  $('#f').onsubmit = e => { e.preventDefault(); act(async () => { me = await api('POST', '/login', {username: $('#u').value, password: $('#p').value}); home(); }, $('#f button')); };
+}
+function newPassword() {
+  header('Choose a password');
+  main.innerHTML = `<h1>Choose a new password</h1><p class="gap">Use at least 12 characters. A few unrelated words work well.</p>
+  <form id="f"><label>Current password<input id="p" type="password" autocomplete="current-password" required></label><label>New password<input id="n" type="password" autocomplete="new-password" minlength="12" required></label><button class="pri">Save password</button></form>`;
+  $('#f').onsubmit = e => { e.preventDefault(); act(async () => { me = await api('POST', '/password', {current: $('#p').value, new: $('#n').value}); home(); }, $('#f button')); };
+}
+function header(title, back) {
+  $('#top').innerHTML = `<div><div class="bar">${back ? '<button class="bare" data-a="home">Back</button>' : ''}<b>${esc(title)}</b>${back ? '<span></span>' : '<button class="bare" data-a="out">Sign out</button>'}</div>
+  ${me.cleared ? '' : '<p class="trial">Not cleared for patient use yet. The hospital’s written approval has not been recorded.</p>'}
+  ${back && c ? `<nav aria-label="Steps">${[['photos', 'Photos'], ['check', 'Check'], ['summary', 'Summary']].map(([k, t]) => `<button data-a="go" data-k="${k}" aria-current="${view === k}">${t}</button>`).join('')}</nav>` : ''}</div>`;
+}
+
+/* ---- case list */
+async function home() {
+  clearTimeout(timer); c = null; view = 'photos'; open.clear(); typed.clear();
+  waiting.forEach(w => URL.revokeObjectURL(w.url)); waiting = [];
+  if (me.must_change) return newPassword();
+  if (me.role === 'admin') return admin();
+  header(me.hospital);
+  const list = await api('GET', '/cases');
+  const st = x => x.status === 'approved' ? 'Approved' : x.status === 'submitted' ? (x.yours ? '<span class="tag">Needs your approval</span>' : 'Sent for approval') : x.left ? `${x.left} to check` : x.facts ? 'All checked' : 'New';
+  main.innerHTML = `<h1>Cases</h1><div class="row"><button class="pri" data-a="new">New case</button></div>
+  ${list.length ? `<ul class="cases">${list.map(x => `<li><button data-a="case" data-i="${x.id}"><span><b>${esc(x.name) || 'No name yet'}</b>${x.ipno ? `<br><span class="soft">IP ${esc(x.ipno)}</span>` : ''}</span><span>${st(x)}</span></button></li>`).join('')}</ul>` : '<p class="gap">No cases yet. Start one and photograph the case sheet.</p>'}`;
+}
+async function openCase(id) { c = await api('GET', '/cases/' + id); view = c.can_approve || c.status !== 'open' ? 'summary' : c.facts.length ? 'check' : 'photos'; draw(); scrollTo(0, 0); }
+async function refresh() { if (c) { c = await api('GET', '/cases/' + c.id); draw(); } }
+function draw() {
+  if (!c) return;
+  header(c.identity.name || 'New case', true);
+  ({photos, check, summary})[view]();
+  clearTimeout(timer);
+  if (c.pages.some(p => p.status === 'queued' || p.status === 'reading')) timer = setTimeout(poll, 3000);
+}
+async function poll() {
+  const id = c?.id;
+  if (!id) return;
+  try {
+    const next = await api('GET', '/cases/' + id);
+    if (c?.id !== id) return;
+    const typing = /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement?.tagName) || dlg.open || busy;
+    if (typing) timer = setTimeout(poll, 3000);
+    else { const was = c.pages.some(p => p.status !== 'done'); c = next; if (view === 'photos' && was && c.pages.every(p => p.status === 'done') && !waiting.length) view = 'check'; draw(); }
+  } catch { if (me && c?.id === id) timer = setTimeout(poll, 8000); }
+}
+
+/* ---- photos */
+const STATE = {new: 'Uploaded, not read yet', queued: 'Waiting to be read', reading: 'Being read…', done: 'Read twice'};
+function photos() {
+  const lock = c.status !== 'open', unread = c.pages.filter(p => p.status === 'new' || p.status === 'failed').length, n = waiting.length + unread;
+  main.innerHTML = `<h1>Case sheet photos</h1>${lock ? '<p class="gap">This case is locked. Reopen it from Summary to add pages.</p>' : `
+  <p class="gap">Photograph each page flat, in good light. Black out the name and numbers before you upload.</p>
+  <div class="row"><input class="file" id="cam" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><label class="btn ${n ? '' : 'pri'}" for="cam">Take a photo</label><input class="file" id="gal" type="file" accept="image/jpeg,image/png,image/webp" multiple><label class="btn" for="gal">Choose photos</label></div>
+  ${n ? `<div class="row"><button class="pri" data-a="read">${waiting.length ? 'Upload and read' : 'Read'} ${n} page${n > 1 ? 's' : ''}</button></div>` : ''}`}
+  <p id="prog" class="soft gap" role="status"></p>
+  <div class="pages">${waiting.map((w, i) => `<div><img src="${w.url}" alt="Photo ${i + 1}, not uploaded"><p>On this phone only</p><button data-a="hide" data-i="${i}">Hide details</button><button data-a="unwait" data-i="${i}">Remove</button></div>`).join('')}
+  ${c.pages.map(p => `<div><img src="/api/pages/${p.id}/image" loading="lazy" alt="Page ${p.n}"><p>Page ${p.n}. ${esc(p.status === 'failed' ? p.error : STATE[p.status])} ${p.small ? '<span class="tag">Low resolution</span>' : ''}</p>${lock || p.status === 'reading' ? '' : `<button data-a="drop" data-i="${p.id}">Remove</button>`}</div>`).join('')}</div>`;
+  for (const id of ['#cam', '#gal']) if ($(id)) $(id).onchange = e => act(() => pick([...e.target.files]));
+}
+async function bitmap(b) {
+  try { return await createImageBitmap(b, {imageOrientation: 'from-image'}); } catch { throw Error('That file could not be opened. Use a JPEG or PNG photo.'); }
+}
+const jpeg = cv => new Promise(r => cv.toBlob(r, 'image/jpeg', .92));
+async function pick(files) {
+  for (const f of files) {
+    const b = await bitmap(f), k = Math.min(1, 2576 / Math.max(b.width, b.height)), cv = document.createElement('canvas');
+    cv.width = Math.round(b.width * k); cv.height = Math.round(b.height * k);
+    cv.getContext('2d').drawImage(b, 0, 0, cv.width, cv.height); b.close();
+    const blob = await jpeg(cv);
+    waiting.push({blob, url: URL.createObjectURL(blob)});
+  }
+  draw();
+  if (files.length === 1) hide(waiting.length - 1);
+}
+async function hide(i) {
+  const w = waiting[i], b = await bitmap(w.blob), boxes = []; let from = null, cur = null;
+  dlg.innerHTML = `<h3>Hide details</h3><p class="soft">Drag over the name, phone and ID numbers to black them out. This happens on your phone, before the photo is uploaded.</p><canvas></canvas><div class="row"><button class="pri" id="ok">Use photo</button><button id="un">Undo</button></div>`;
+  const cv = $('canvas', dlg), x = cv.getContext('2d'); cv.width = b.width; cv.height = b.height;
+  const paint = () => { x.drawImage(b, 0, 0); x.fillStyle = '#000'; for (const r of cur ? [...boxes, cur] : boxes) x.fillRect(...r); };
+  const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); from = at(e); };
+  cv.onpointermove = e => { if (!from) return; const q = at(e); cur = [Math.min(q[0], from[0]), Math.min(q[1], from[1]), Math.abs(q[0] - from[0]), Math.abs(q[1] - from[1])]; paint(); };
+  cv.onpointerup = cv.onpointercancel = () => { if (cur && cur[2] > 8 && cur[3] > 8) boxes.push(cur); from = cur = null; paint(); };
+  $('#un', dlg).onclick = () => { boxes.pop(); paint(); };
+  $('#ok', dlg).onclick = async () => { if (boxes.length) { paint(); w.blob = await jpeg(cv); URL.revokeObjectURL(w.url); w.url = URL.createObjectURL(w.blob); } b.close(); dlg.close(); draw(); };
+  paint(); dlg.showModal();
+}
+async function readAll() {
+  const total = waiting.length;
+  while (waiting.length) {
+    $('#prog').textContent = `Uploading ${total - waiting.length + 1} of ${total}. Keep this screen open.`;
+    const f = new FormData(); f.append('photo', waiting[0].blob, 'page.jpg');
+    try { await api('POST', `/cases/${c.id}/pages`, f); } catch (e) { if (e.status !== 409) { await refresh().catch(() => {}); throw e; } }
+    URL.revokeObjectURL(waiting.shift().url);
+  }
+  await api('POST', `/cases/${c.id}/read`);
+  await refresh();
+}
+
+/* ---- check */
+const VERY = {differs: '<span class="tag bad">Two readings differ</span>', only: '<span class="tag">Found only on second reading</span>', none: '<span class="tag">Read once only</span>'};
+const isOpen = f => open.get(f.id) ?? (f.state === 'todo' && (!f.sure || f.second === 'differs' || f.second === 'only'));
+function card(f) {
+  const p = c.pages.find(p => p.id === f.page), lock = c.status !== 'open', b = (a, t, k = '') => `<button class="${k}" data-a="${a}" data-i="${f.id}">${t}</button>`;
+  if (f.state === 'no') return `<div class="f no"><div class="top"><s>${esc(f.label)}: ${esc(f.value)}</s></div>${lock ? '' : `<div class="row">${b('undo', 'Put back')}</div>`}</div>`;
+  return `<div class="f ${f.state}"><div class="top"><b>${esc(f.label) || 'Note'}</b>${f.date ? `<span>${esc(f.date)}</span>` : ''}${p ? `<span class="soft">Page ${p.n}</span>` : ''}${f.state === 'ok' ? '<span>Checked</span>' : (f.sure ? '' : '<span class="tag">Hard to read</span>') + (VERY[f.second] || '')}</div>
+  ${f.state === 'ok' ? `<p>${esc(f.value)}</p>` : `<textarea rows="1" data-v="${f.id}" aria-label="${esc(f.label)}">${esc(typed.get(f.id) ?? f.value)}</textarea>`}
+  ${f.state === 'todo' && f.second === 'differs' ? (f.alt ? `<button class="alt" data-a="alt" data-i="${f.id}">Second reading: ${esc(f.alt)}. Tap to use it</button>` : '<p class="soft">The second reading could not find this.</p>') : ''}
+  ${isOpen(f) && p ? `<img src="/api/pages/${p.id}/image?part=${f.part}" loading="lazy" alt="Part of page ${p.n} where this is written">` : ''}
+  <div class="row">${lock ? '' : f.state === 'ok' ? b('undo', 'Change') : b('ok', 'Correct', 'pri') + b('no', 'Remove')}${p ? b('see', isOpen(f) ? 'Hide photo' : 'See photo') : ''}</div></div>`;
+}
+function check() {
+  const n = c.facts.length, left = c.facts.filter(f => f.state === 'todo').length;
+  main.innerHTML = `<h1>Check each fact</h1><p class="gap" role="status">${n ? `${n - left} of ${n} checked` : 'Nothing has been read yet. Add photos first.'}</p><progress max="${n || 1}" value="${n - left}" aria-label="Facts checked"></progress>
+  <label class="tick"><input type="checkbox" id="only" ${onlyLeft ? 'checked' : ''}>Show only what is left to check</label>
+  ${c.different_patients ? '<div class="note err"><b>These pages may belong to different patients.</b> The initials, age or sex are not the same on every page.<div class="row"><button data-a="same">I checked: same patient</button></div></div>' : ''}
+  ${Object.entries(SECTIONS).map(([k, name]) => { const all = c.facts.filter(f => f.section === k), show = onlyLeft ? all.filter(f => f.state === 'todo') : all, easy = all.filter(f => f.state === 'todo' && !f.own_check).length;
+    return show.length ? `<h2>${name}</h2>${easy > 1 && c.status === 'open' ? `<button data-a="easy" data-k="${k}">Confirm ${easy} clear items without numbers</button>` : ''}${show.map(card).join('')}` : ''; }).join('')}
+  ${c.status === 'open' ? `<h2>Add something the reader missed</h2><form id="add" class="two"><label>Section<select id="aS">${Object.entries(SECTIONS).map(([k, t]) => `<option value="${k}" ${k === addTo ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>Label<input id="aL" placeholder="For example, Hb" maxlength="80"></label><label class="wide">What the sheet says<textarea id="aV" maxlength="600" required></textarea></label><label>Date, if written<input id="aD" maxlength="40"></label><div class="wide"><button>Add fact</button></div></form>` : ''}
+  <div class="row"><button class="pri" data-a="go" data-k="summary">Go to summary</button></div>`;
+  $('#only').onchange = e => { onlyLeft = e.target.checked; draw(); };
+  if ($('#add')) $('#add').onsubmit = e => { e.preventDefault(); addTo = $('#aS').value; act(async () => { c = await api('POST', `/cases/${c.id}/facts`, {section: addTo, label: $('#aL').value, value: $('#aV').value, date: $('#aD').value}); draw(); }); };
+}
+const setFact = (id, state) => act(async () => {
+  const f = c.facts.find(f => f.id === id), value = typed.get(id);
+  c = await api('PATCH', '/facts/' + id, {ver: f.ver, state, ...(state === 'ok' && value != null ? {value} : {})});
+  typed.delete(id); open.delete(id); if (state === 'todo') open.set(id, true);
+  draw();
+});
+
+/* ---- summary */
+function summary() {
+  const edit = c.status === 'open', s = c.summary, a = c.accuracy, right = a.checked - a.corrected - a.removed;
+  const other = c.blockers.filter(b => !b.includes(': not found.'));
+  main.innerHTML = `<h1>Discharge summary</h1>
+  ${c.approval ? `<p class="note">Approved by ${esc(c.approval.name)} on ${esc(c.approval.at)}</p>` : c.status === 'submitted' ? `<p class="note">${c.can_approve ? 'Waiting for your approval. Compare it with the case sheet first.' : 'Sent to ' + esc(c.consultants.find(u => u.id === c.consultant)?.name || 'the consultant') + ' for approval.'}</p>` : ''}
+  ${c.note ? `<div class="note"><b>Sent back:</b> ${esc(c.note)}</div>` : ''}
+  ${edit && other.length ? `<div class="note err"><b>Still to do</b><ul>${other.map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}
+  ${edit && c.facts.length && c.missing.length ? `<div class="note"><b>Not found in the case sheet</b>${c.missing.map(k => `<div class="row"><span class="grow">${SECTIONS[k]}</span><button data-a="addto" data-k="${k}">Add</button><button data-a="none" data-k="${k}">Not documented</button></div>`).join('')}</div>` : ''}
+  ${edit ? `<h2>Patient</h2><p class="soft">These details are stored encrypted and are not sent to the AI reader.</p><div class="form two">${Object.entries(IDENTITY).map(([k, t]) => `<label>${t}<input data-id="${k}" value="${esc(c.identity[k])}" autocomplete="off" maxlength="80"></label>`).join('')}</div>
+  <h2>Hospital course</h2><p class="soft">Left empty, the summary lists the confirmed course notes by date.</p><textarea id="course" class="gap" rows="6" maxlength="6000" aria-label="Hospital course">${esc(c.course)}</textarea><div class="row"><button data-a="write">Write it from confirmed facts</button></div>` : ''}
+  <h2>Preview</h2><div class="paper"><h2>${esc(s.hospital)}<br>Discharge summary</h2><table>${s.head.map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}</table>
+  ${s.sections.map(x => `<h3>${esc(x.title)}</h3>${x.table ? `<table>${x.table.map((r, i) => `<tr>${r.map(v => i ? `<td>${esc(v)}</td>` : `<th>${esc(v)}</th>`).join('')}</tr>`).join('')}</table>` : x.lines.map(l => `<p>${esc(l)}</p>`).join('')}`).join('')}</div>
+  ${edit ? `<h2>Send for approval</h2><div class="form"><label>Consultant<select id="who"><option value="">Choose</option>${c.consultants.map(u => `<option value="${u.id}" ${u.id === c.consultant ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label></div><div class="row"><button class="pri" data-a="submit" ${c.blockers.length ? 'disabled' : ''}>Send for approval</button><button data-a="word" ${c.blockers.length ? 'disabled' : ''}>Download draft</button></div>` : `<div class="row">${c.can_approve ? '<button class="pri" data-a="approve">Approve</button>' : ''}<button class="${c.approval ? 'pri' : ''}" data-a="word">Download ${c.approval ? 'Word file' : 'draft'}</button><button data-a="reopen">${c.can_approve ? 'Send back' : 'Reopen to edit'}</button></div>`}
+  ${a.checked ? `<h2>Reading accuracy on this case</h2><p>${right} of ${a.checked} checked facts were right first time (${Math.round(100 * right / a.checked)}%). ${a.corrected} corrected, ${a.removed} removed, ${a.added} added.${a.corrected ? ` The app had flagged ${a.corrected_flagged} of the ${a.corrected} corrected.` : ''}</p>` : ''}
+  ${edit && c.owner ? '<h2>Delete</h2><button data-a="del">Delete this case</button>' : ''}`;
+  main.querySelectorAll('[data-id]').forEach(i => i.onchange = () => save({identity: Object.fromEntries([...main.querySelectorAll('[data-id]')].map(x => [x.dataset.id, x.value]))}));
+  if ($('#course')) $('#course').onchange = e => save({course: e.target.value});
+}
+/* saves in order, without redrawing under the person's cursor */
+let saving = Promise.resolve();
+const save = body => saving = saving.then(async () => { try { say(''); c = await api('PATCH', '/cases/' + c.id, body); const el = document.activeElement; if (!main.contains(el) || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) draw(); } catch (e) { say(e.message); } });
+const ask = (html, fn) => { dlg.innerHTML = `<form id="q">${html}</form>`; $('#q').onsubmit = e => { e.preventDefault(); if (e.submitter?.value === 'no') return dlg.close(); act(async () => { try { await fn(); } finally { if (dlg.open) dlg.close(); } }); }; dlg.showModal(); };
+async function getWord() {
+  const u = URL.createObjectURL(await api('GET', `/cases/${c.id}/word`)), a = document.createElement('a');
+  a.href = u; a.download = (c.approval ? '' : 'DRAFT ') + 'Discharge summary.docx'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+
+/* ---- administration */
+async function admin() {
+  header(me.hospital);
+  const d = await api('GET', '/admin');
+  main.innerHTML = `<h1>Administration</h1>${d.audit_intact ? '' : '<p class="note err">The activity log has been changed outside the app. Investigate before continuing.</p>'}
+  <p class="gap">${d.today} of ${d.daily_pages} pages used today.</p><form id="lim"><label>Pages allowed per day<input id="dp" type="number" min="0" max="100000" value="${d.daily_pages}" required></label><button>Save limit</button></form>
+  <h2>People</h2>${d.users.map(u => `<div class="f"><div class="top"><b>${esc(u.name)}</b><span>${esc(u.username)}</span><span class="soft">${esc(u.role)}</span>${u.active ? '' : '<span class="tag">Disabled</span>'}</div>${u.id === me.id ? '' : `<div class="row"><button data-a="reset" data-i="${u.id}">Reset password</button><button data-a="active" data-i="${u.id}" data-k="${u.active ? '' : 1}">${u.active ? 'Disable' : 'Enable'}</button></div>`}</div>`).join('')}
+  <h2>Add a person</h2><form id="nu" class="two"><label>Full name<input id="nn" required></label><label>Username<input id="nx" autocapitalize="none" pattern="[A-Za-z0-9._@\\-]{3,80}" title="3 or more letters, digits, dots, dashes" required></label><label>Role<select id="nr"><option value="resident">Resident</option><option value="consultant">Consultant (can approve)</option><option value="admin">Administrator (no access to cases)</option></select></label><div class="wide"><button class="pri">Add person</button></div></form>
+  <h2>AI use, last 30 days</h2>${d.usage.length ? `<table><tr><th>Model</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th></tr>${d.usage.map(u => `<tr><td>${esc(u.model)}</td><td>${u.calls}</td><td>${u.tokens_in}</td><td>${u.tokens_out}</td></tr>`).join('')}</table>` : '<p>None yet.</p>'}`;
+  $('#lim').onsubmit = e => { e.preventDefault(); act(async () => { await api('PUT', '/admin/limit', {daily_pages: +$('#dp').value}); await admin(); }); };
+  $('#nu').onsubmit = e => { e.preventDefault(); act(async () => { showPassword(await api('POST', '/admin/users', {name: $('#nn').value, username: $('#nx').value, role: $('#nr').value})); await admin(); }); };
+}
+const showPassword = r => { dlg.innerHTML = `<h3>Temporary password for ${esc(r.username)}</h3><p class="gap"><code>${esc(r.password)}</code></p><p class="gap">Give it to them privately. It is shown only once, and they must change it when they sign in.</p><div class="row"><button class="pri" id="ok">Done</button></div>`; $('#ok', dlg).onclick = () => { dlg.innerHTML = ''; dlg.close(); }; dlg.showModal(); };
+
+/* ---- buttons */
+const NO = '<button value="no" formnovalidate>Cancel</button>';
+const DO = {
+  home: () => act(home), out: () => act(async () => { await api('POST', '/logout'); reset(); signIn(); }),
+  new: () => ask(`<h3>New case</h3><label>Patient name<input id="nm" autocomplete="off" maxlength="200"></label><label>IP number<input id="ip" autocomplete="off" maxlength="80"></label><div class="row"><button class="pri">Start</button>${NO}</div>`, async () => { const r = await api('POST', '/cases', {name: $('#nm').value, ipno: $('#ip').value}); dlg.close(); await openCase(r.id); }),
+  case: d => act(() => openCase(d.i)), go: async d => { await saving; view = d.k; say(''); draw(); scrollTo(0, 0); },
+  read: (d, b) => act(readAll, b), hide: d => act(() => hide(+d.i)), unwait: d => { URL.revokeObjectURL(waiting.splice(+d.i, 1)[0].url); draw(); },
+  drop: d => ask(`<h3>Remove this page?</h3><p>Its photo and every fact read from it will be deleted.</p><div class="row"><button class="pri">Remove</button>${NO}</div>`, async () => { await api('DELETE', '/pages/' + d.i); await refresh(); }),
+  ok: d => setFact(d.i, 'ok'), no: d => setFact(d.i, 'no'), undo: d => setFact(d.i, 'todo'),
+  see: d => { open.set(d.i, !isOpen(c.facts.find(f => f.id === d.i))); draw(); }, alt: d => { typed.set(d.i, c.facts.find(f => f.id === d.i).alt); draw(); },
+  same: () => act(async () => { c = await api('PATCH', '/cases/' + c.id, {same_patient: true}); draw(); }),
+  easy: d => act(async () => { c = await api('POST', `/cases/${c.id}/confirm-easy?section=${d.k}`); draw(); }),
+  none: d => act(async () => { c = await api('PATCH', '/cases/' + c.id, {none: [...c.none, d.k]}); draw(); }),
+  addto: d => { addTo = d.k; view = 'check'; draw(); $('#aV').scrollIntoView({block: 'center'}); $('#aV').focus(); },
+  write: (d, b) => act(async () => { b.textContent = 'Writing…'; try { const r = await api('POST', `/cases/${c.id}/course`); ask(`<h3>Check this paragraph</h3><p class="soft">The app checks its numbers, not its wording.</p>${r.stray.length ? `<p class="note err">Not in the confirmed facts: ${esc(r.stray.join(', '))}. Correct these.</p>` : ''}<textarea id="ct" rows="10" aria-label="Paragraph">${esc(r.text)}</textarea><div class="row"><button class="pri">I read it, use it</button>${NO}</div>`, async () => { c = await api('PATCH', '/cases/' + c.id, {course: $('#ct').value}); draw(); }); } finally { b.textContent = 'Write it from confirmed facts'; } }, b),
+  submit: () => act(async () => { await saving; if (!$('#who').value) throw Error('Choose a consultant.'); c = await api('POST', `/cases/${c.id}/submit`, {rev: c.rev, consultant: $('#who').value}); draw(); scrollTo(0, 0); }),
+  approve: () => { const rev = c.rev; ask(`<h3>Approve this summary?</h3><p>I have compared it with the case sheet and take responsibility for it.</p><label>Your password<input id="ap" type="password" autocomplete="current-password" required></label><div class="row"><button class="pri">Approve</button>${NO}</div>`, async () => { c = await api('POST', `/cases/${c.id}/approve`, {rev, password: $('#ap').value}); draw(); scrollTo(0, 0); }); },
+  reopen: () => ask(`<h3>${c.can_approve ? 'Send back' : 'Reopen this case?'}</h3>${c.approval ? '<p>This cancels the approval. It will need approving again.</p>' : ''}<label>What needs changing<textarea id="why" maxlength="1000"></textarea></label><div class="row"><button class="pri">${c.can_approve ? 'Send back' : 'Reopen'}</button>${NO}</div>`, async () => { c = await api('POST', `/cases/${c.id}/reopen`, {note: $('#why').value}); draw(); scrollTo(0, 0); }),
+  word: (d, b) => act(async () => { await saving; await getWord(); }, b),
+  del: () => ask(`<h3>Delete this case?</h3><p>The photos, facts and summary will be deleted. This cannot be undone.</p><div class="row"><button class="pri">Delete</button>${NO}</div>`, async () => { await api('DELETE', '/cases/' + c.id); await home(); }),
+  reset: d => act(async () => { showPassword(await api('PATCH', '/admin/users/' + d.i, {reset: true})); }),
+  active: d => act(async () => { await api('PATCH', '/admin/users/' + d.i, {active: !!d.k}); await admin(); }),
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) DO[b.dataset.a](b.dataset, b); });
+main.addEventListener('input', e => { if (e.target.dataset.v) typed.set(e.target.dataset.v, e.target.value); });
+addEventListener('beforeunload', e => { if (waiting.length) e.preventDefault(); });
+/* the summary redraws once the person leaves a field */
+main.addEventListener('focusout', () => setTimeout(() => saving.then(() => { if (c && view === 'summary' && !busy && !dlg.open && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) { const w = $('#who')?.value, y = scrollY; draw(); if (w) $('#who').value = w; scrollTo(0, y); } }), 200));
+
+(async () => {
+  navigator.serviceWorker?.register('/sw.js').catch(() => {});
+  try { me = await api('GET', '/me'); } catch (e) { signIn(); if (e.status !== 401) say(e.message); return; }
+  act(home);
+})();

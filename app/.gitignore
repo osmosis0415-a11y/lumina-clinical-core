@@ -1,0 +1,6 @@
+.env
+backups/
+*.dump*
+*.db*
+__pycache__/
+.pytest_cache/

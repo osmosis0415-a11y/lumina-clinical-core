@@ -1,0 +1,46 @@
+x-app: &app
+  build: .
+  image: lumina-app
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://lumina:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/lumina
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lumina
+      POSTGRES_DB: lumina
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U lumina"], interval: 5s, retries: 20}
+    restart: unless-stopped
+  migrate:
+    <<: *app
+    command: alembic upgrade head
+    restart: "no"
+    depends_on: {db: {condition: service_healthy}}
+  web:
+    <<: *app
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health')"]
+      interval: 15s
+      retries: 5
+  worker:
+    <<: *app
+    command: python -m lumina.worker
+    stop_grace_period: 60s
+    depends_on: {migrate: {condition: service_completed_successfully}}
+  https:
+    image: caddy:2-alpine
+    environment: {LUMINA_DOMAIN: "${LUMINA_DOMAIN:?set LUMINA_DOMAIN in .env}"}
+    ports: ["80:80", "443:443"]
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: [web]
+    restart: unless-stopped
+volumes: {db: {}, caddy: {}}

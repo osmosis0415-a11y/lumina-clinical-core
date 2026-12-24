@@ -1,0 +1,338 @@
+import io
+import threading
+
+import httpx
+import pytest
+from conftest import PW, photo
+from docx import Document
+from PIL import Image
+from sqlalchemy import select, text
+
+from lumina import ai, clinical, config
+from lumina.db import Audit, Case, Fact, FactEvent, Page, now
+from lumina.security import Vault, audit_intact
+from stub import Fake
+
+
+def test_photo_to_approved_word_file(world):
+    r, k = world.client("a-resident"), world.client("a-consultant")
+    case = world.read_case(r)
+    d = r.get(f"/api/cases/{case}").json()
+    assert r.get(f"/api/cases/{case}/word").status_code == 422                 # nothing checked yet
+    dose = next(f for f in d["facts"] if f["label"] == "Ceftriaxone")
+    assert dose["second"] == "differs" and "1 g" in dose["alt"]                # 7 g against 1 g is caught
+    d = world.check_all(r, case)
+    assert d["blockers"] == [] and d["accuracy"]["corrected"] == 1 == d["accuracy"]["corrected_flagged"]
+    draft = Document(io.BytesIO(r.get(f"/api/cases/{case}/word").content))
+    assert "DRAFT" in draft.sections[0].header.paragraphs[0].text
+    d = r.post(f"/api/cases/{case}/submit", json={"rev": d["rev"], "consultant": "a-consultant"}).json()
+    assert d["status"] == "submitted" and not d["can_approve"]
+    assert r.post(f"/api/cases/{case}/approve", json={"rev": d["rev"], "password": PW}).status_code == 403
+    assert k.post(f"/api/cases/{case}/approve", json={"rev": d["rev"], "password": "wrong"}).status_code == 403
+    assert k.post(f"/api/cases/{case}/approve", json={"rev": d["rev"] - 1, "password": PW}).status_code == 409
+    d = k.post(f"/api/cases/{case}/approve", json={"rev": d["rev"], "password": PW}).json()
+    assert d["status"] == "approved"
+    doc = Document(io.BytesIO(k.get(f"/api/cases/{case}/word").content))
+    words = "\n".join(p.text for p in doc.paragraphs)
+    assert "Inj Ceftriaxone 1 g" in words and "Approved electronically by consultant a" in words
+    assert "DRAFT" not in doc.sections[0].header.paragraphs[0].text
+    f = d["facts"][0]                                                          # approved means locked
+    assert r.patch(f"/api/facts/{f['id']}", json={"ver": f["ver"], "state": "ok", "value": "99"}).status_code == 409
+    d = r.post(f"/api/cases/{case}/reopen", json={"note": "fix"}).json()       # reopening cancels the approval
+    assert d["status"] == "open" and d["approval"] is None
+
+
+def test_other_hospitals_and_colleagues_cannot_see_a_case(world):
+    r = world.client("a-resident")
+    case = world.read_case(r)
+    d = r.get(f"/api/cases/{case}").json()
+    page, f = d["pages"][0]["id"], d["facts"][0]
+    for who, code in (("b-resident", 404), ("a-resident2", 404), ("b-consultant", 404), ("a-admin", 403), (None, 401)):
+        c = world.client(who)
+        for method, path, body in (
+                ("GET", f"/api/cases/{case}", None), ("PATCH", f"/api/cases/{case}", {"course": "x"}),
+                ("DELETE", f"/api/cases/{case}", None), ("GET", f"/api/cases/{case}/word", None),
+                ("GET", f"/api/pages/{page}/image", None), ("DELETE", f"/api/pages/{page}", None),
+                ("PATCH", f"/api/facts/{f['id']}", {"ver": f["ver"], "state": "no"}),
+                ("POST", f"/api/cases/{case}/read", None), ("POST", f"/api/cases/{case}/reopen", {}),
+                ("POST", f"/api/cases/{case}/facts", {"section": "advice", "value": "x"}),
+                ("POST", f"/api/cases/{case}/course", None),
+                ("POST", f"/api/cases/{case}/approve", {"rev": d["rev"], "password": PW}),
+                ("POST", f"/api/cases/{case}/submit", {"rev": d["rev"], "consultant": "a-consultant"})):
+            assert c.request(method, path, json=body).status_code == code, (who, method, path)
+        if who and who != "a-admin":
+            assert c.get("/api/cases").json() == []
+    d = world.check_all(r, case)
+    assert r.post(f"/api/cases/{case}/submit", json={"rev": d["rev"], "consultant": "b-consultant"}).status_code == 422
+    assert world.client("a-resident").get("/api/admin").status_code == 403
+
+
+def test_two_people_editing_one_fact(world):
+    r = world.client("a-resident")
+    case = world.read_case(r)
+    f = r.get(f"/api/cases/{case}").json()["facts"][0]
+    body = {"ver": f["ver"], "state": "ok"}
+    assert r.patch(f"/api/facts/{f['id']}", json=body).status_code == 200
+    assert r.patch(f"/api/facts/{f['id']}", json={"ver": f["ver"], "state": "no"}).status_code == 409
+    with world.sessions() as db:
+        assert db.scalar(select(FactEvent).where(FactEvent.fact_id == f["id"])).user_id == "a-resident"
+
+
+def test_group_confirm_leaves_risky_facts(world):
+    r = world.client("a-resident")
+    case = world.read_case(r)
+    for s in clinical.SECTIONS:
+        d = r.post(f"/api/cases/{case}/confirm-easy?section={s}").json()
+    ok = {f["label"] for f in d["facts"] if f["state"] == "ok"}
+    assert {"Chest pain", "Condition"} <= ok and not ok & {"Fever", "TLC", "Ceftriaxone", "Cefixime", "Allergy", "Impression"}
+
+
+def test_nothing_clinical_is_stored_in_clear(world):
+    r = world.client("a-resident")
+    case = world.read_case(r)
+    r.patch(f"/api/cases/{case}", json={"course": "Fever settled"})
+    with world.engine.connect() as c:
+        for table in ("cases", "pages", "facts", "fact_events", "audit"):
+            for row in c.execute(text(f"select * from {table}")):
+                raw = b" ".join(bytes(v) if isinstance(v, (bytes, memoryview)) else str(v).encode() for v in row)
+                for word in (b"Fictional Person", b"Ceftriaxone", b"16,200", b"Fever", b"\xff\xd8\xff"):
+                    assert word not in raw, (table, word)
+
+
+def test_audit_log_shows_tampering(world):
+    r = world.client("a-resident")
+    world.read_case(r)
+    key = world.settings.audit_key
+    with world.sessions.begin() as db:
+        assert audit_intact(db, key, "a")
+        row = db.scalars(select(Audit).where(Audit.inst == "a").order_by(Audit.id)).all()[1]
+        row.action = "nothing"
+        db.flush()
+        assert not audit_intact(db, key, "a")
+
+
+def test_sign_in_protections(world):
+    c = world.client()
+    for _ in range(5):
+        assert c.post("/api/login", json={"username": "a-resident", "password": "x"}).status_code == 401
+    assert c.post("/api/login", json={"username": "a-resident", "password": PW}).status_code == 401   # locked
+    assert c.post("/api/login", json={"username": "nobody", "password": "x"}).status_code == 401
+    c = world.client("a-consultant")
+    assert c.post("/api/cases", json={}, headers={"x-lumina": ""}).status_code == 403                 # forged request
+    page = c.get("/api/me")
+    assert "script-src 'self'" in page.headers["content-security-policy"] and page.headers["cache-control"] == "no-store"
+    c.post("/api/logout")
+    assert c.get("/api/me").status_code == 401
+
+
+def test_new_user_must_change_password_and_can_be_disabled(world):
+    a = world.client("a-admin")
+    new = a.post("/api/admin/users", json={"username": "Dr.New", "name": "Dr New", "role": "resident"}).json()
+    c = world.client()
+    assert c.post("/api/login", json=new).json()["must_change"]
+    assert c.get("/api/cases").status_code == 403
+    assert c.post("/api/password", json={"current": new["password"], "new": "short"}).status_code == 422
+    assert c.post("/api/password", json={"current": new["password"], "new": "a much longer one 9"}).status_code == 200
+    assert c.get("/api/cases").status_code == 200
+    uid = next(u["id"] for u in a.get("/api/admin").json()["users"] if u["username"] == "dr.new")
+    assert world.client("b-admin").patch(f"/api/admin/users/{uid}", json={"active": False}).status_code == 404
+    a.patch(f"/api/admin/users/{uid}", json={"active": False})
+    assert c.get("/api/cases").status_code == 401
+
+
+def test_daily_limit_holds_under_simultaneous_requests(world):
+    world.client("a-admin").put("/api/admin/limit", json={"daily_pages": 3})
+    clients, cases = [world.client("a-resident") for _ in range(6)], []
+    for i, c in enumerate(clients):
+        case = c.post("/api/cases", json={"name": str(i)}).json()["id"]
+        c.post(f"/api/cases/{case}/pages", files={"photo": ("p.jpg", photo())})
+        cases.append(case)
+    codes = []
+    ts = [threading.Thread(target=lambda c=c, k=k: codes.append(c.post(f"/api/cases/{k}/read").status_code))
+          for c, k in zip(clients, cases)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(codes) == [200] * 3 + [429] * 3
+
+
+def test_uploads(world):
+    r = world.client("a-resident")
+    case = r.post("/api/cases", json={"name": "x"}).json()["id"]
+    up = lambda b: r.post(f"/api/cases/{case}/pages", files={"photo": ("p.jpg", b)})
+    assert up(b"<svg onload=alert(1)>").status_code == 422 and up(photo(size=(200, 200))).status_code == 422
+    im, out = Image.open(io.BytesIO(photo())), io.BytesIO()
+    exif = Image.Exif()
+    exif[0x010E], exif[0x0112] = "secret place", 6
+    im.save(out, "JPEG", exif=exif)
+    page = up(out.getvalue()).json()["id"]
+    got = r.get(f"/api/pages/{page}/image").content
+    assert b"secret place" not in got and Image.open(io.BytesIO(got)).size == (1200, 900)   # turned upright, no metadata
+    assert up(out.getvalue()).status_code == 409
+
+
+class Stub(Fake):
+    def __init__(self, errors=(), second_error=None, answer=None):
+        self.errors, self.second_error, self.answer = list(errors), second_error, answer
+
+    def first(self, page):
+        if self.errors:
+            raise self.errors.pop(0)
+        return (self.answer, ("m", 1, 2)) if self.answer else super().first(page)
+
+    def second(self, strips, items):
+        assert not any("16,200" in str(i) for i in items)          # the second reader never sees the first's values
+        if self.second_error:
+            raise self.second_error
+        if self.answer:
+            return {"items": [], "missed": []}, ("m", 1, 2)
+        return super().second(strips, items)
+
+
+def queue_one(world):
+    r = world.client("a-resident")
+    case = r.post("/api/cases", json={"name": "x"}).json()["id"]
+    r.post(f"/api/cases/{case}/pages", files={"photo": ("p.jpg", photo())})
+    r.post(f"/api/cases/{case}/read")
+    return r, case
+
+
+def due_now(world):
+    with world.sessions.begin() as db:
+        for p in db.scalars(select(Page)):
+            p.due = now()
+
+
+def test_reader_retries_then_gives_up(world):
+    r, case = queue_one(world)
+    world.worker.provider = Stub([ai.AIError("busy", retry=True), RuntimeError("boom")])
+    for _ in range(3):
+        world.drain()
+        due_now(world)
+    assert r.get(f"/api/cases/{case}").json()["pages"][0]["status"] == "done"
+    r, case = queue_one(world)
+    world.worker.provider = Stub([ai.AIError("busy", retry=True)] * 3)
+    for _ in range(4):
+        world.drain()
+        due_now(world)
+    page = r.get(f"/api/cases/{case}").json()["pages"][0]
+    assert page["status"] == "failed" and page["error"] == "busy"
+    r, case = queue_one(world)
+    world.worker.provider = Stub([ai.AIError("declined")])
+    world.drain()
+    assert r.get(f"/api/cases/{case}").json()["pages"][0]["status"] == "failed"
+
+
+def test_a_page_is_read_by_one_worker_and_late_results_are_dropped(world):
+    r, case = queue_one(world)
+    job = world.worker.claim()
+    assert job and world.worker.claim() is None
+    due_now(world)
+    with world.sessions.begin() as db:
+        db.scalar(select(Page)).due = now().replace(year=2020)       # the first worker died
+    world.drain()
+    n = len(r.get(f"/api/cases/{case}").json()["facts"])
+    world.worker.claim = lambda real=world.worker.claim, once=[job]: once.pop() if once else real()
+    world.drain()                                                    # the first worker wakes and reports late
+    assert len(r.get(f"/api/cases/{case}").json()["facts"]) == n
+
+
+def test_failed_second_reading_needs_every_fact_checked(world):
+    r, case = queue_one(world)
+    world.worker.provider = Stub(second_error=ai.AIError("declined"))
+    world.drain()
+    assert all(f["own_check"] for f in r.get(f"/api/cases/{case}").json()["facts"])
+
+
+def test_bad_ai_output_is_filtered(world):
+    r, case = queue_one(world)
+    world.worker.provider = Stub(answer={"patient": "x", "facts": [
+        {"section": "nonsense", "label": "a", "value": "b"}, "text", {"section": "dcmeds", "label": "Drug", "value": "Tab [?] 5 mg", "sure": True}]})
+    world.drain()
+    facts = r.get(f"/api/cases/{case}").json()["facts"]
+    assert len(facts) == 1 and not facts[0]["sure"]
+    assert r.patch(f"/api/facts/{facts[0]['id']}", json={"ver": 1, "state": "ok"}).status_code == 422
+
+
+def test_old_cases_are_deleted(world):
+    r = world.client("a-resident")
+    case = world.read_case(r)
+    world.worker.purge()
+    assert r.get(f"/api/cases/{case}").status_code == 200
+    with world.sessions.begin() as db:
+        db.get(Case, case).updated = now().replace(year=2020)
+    world.worker.purge()
+    with world.sessions() as db:
+        assert not db.scalars(select(Fact)).all() and not db.scalars(select(Page.id)).all()
+
+
+@pytest.mark.parametrize("section,a,b,agree", [
+    ("treatment", "Inj Ceftriaxone 1 g IV BD", "Inj. ceftriaxone 1 g IV BD", True),
+    ("treatment", "Inj Ceftriaxone 1 g IV BD", "Inj Ceftriaxone 7 g IV BD", False),
+    ("treatment", "Tab Digoxin 0.25 mg OD", "Tab Digoxin 25 mg OD", False),
+    ("treatment", "Tab Thyroxine 25 mcg OD", "Tab Thyroxine 25 mg OD", False),
+    ("dcmeds", "Tab Metoprolol 25 mg OD", "Tab Metoprolol 25 mg BD", False), ("dcmeds", "Tab Metoprolol 25 mg OD", "Tab Metoprolol 25 mg", False),
+    ("dcmeds", "Tab Prednisone 10 mg", "Tab Prednisolone 10 mg", False),
+    ("treatment", "Tab Hydralazine 25 mg", "Tab Hydroxyzine 25 mg", False),
+    ("investigations", "16,200", "16200", True), ("investigations", "1.10", "1.1", True),
+    ("complaints", "chest pain present", "No chest pain present", False)])
+def test_comparing_readings(section, a, b, agree):
+    assert clinical.readings_agree(section, "x", a, b) is agree
+
+
+def fact(section, label, value, date="", state="ok"):
+    return dict(section=section, label=label, value=value, date=date, state=state, second="same", sure=True, original=value)
+
+
+def test_blocks():
+    a = [fact("investigations", "Hb", "11.4", "3/11"), fact("investigations", "Hb", "7.4", "3/11")]
+    done = [{"status": "done", "patient": {"age": "52"}}, {"status": "done", "patient": {"age": "35"}}]
+    text = " ".join(clinical.blockers(a, done, "TLC fell to 8,900", [], False))
+    for part in ("different values", "different patients", "8900", "Allergies: not found", "Discharge medicines: not found"):
+        assert part in text
+
+
+def test_a_medicine_on_two_pages_is_listed_once():
+    twice = [fact("dcmeds", "Cefixime", "Tab Cefixime 200 mg BD"), fact("dcmeds", "Cefixime", "Tab. Cefixime 200 mg BD"),
+             fact("dcmeds", "Cefixime", "Tab Cefixime 200 mg BD")]
+    lines = next(s for s in clinical.build({}, twice, "", "H")["sections"] if s["title"] == "Discharge medicines")["lines"]
+    assert lines == ["1. Tab Cefixime 200 mg BD", "2. Tab. Cefixime 200 mg BD"]     # different writing stays visible
+
+
+def test_provider_request_and_errors():
+    seen = []
+
+    def reply(request):
+        seen.append(request)
+        return replies.pop(0)
+    good = {"content": [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": '{"items":[],"missed":[]}'}],
+            "stop_reason": "end_turn", "usage": {"input_tokens": 5, "output_tokens": 6}}
+    replies = [httpx.Response(200, json=good), httpx.Response(429, headers={"retry-after": "7"}), httpx.Response(401),
+               httpx.Response(200, json={**good, "stop_reason": "refusal"}), httpx.Response(200, json={**good, "stop_reason": "max_tokens"})]
+    p = ai.Anthropic("key", "one", "two", httpx.Client(transport=httpx.MockTransport(reply)))
+    assert p.second([b"x"], []) == ({"items": [], "missed": []}, ("two", 5, 6))
+    assert b'"json_schema"' in seen[0].content and seen[0].headers["x-api-key"] == "key"
+    for retry in (True, False, False, False):
+        with pytest.raises(ai.AIError) as e:
+            p.first(b"x")
+        assert e.value.retry is retry
+
+
+def test_app_refuses_to_start_without_real_services(monkeypatch):
+    env = {"LUMINA_DATA_KEYS": "k", "LUMINA_AUDIT_KEY": "a" * 40, "ANTHROPIC_API_KEY": "k", "DATABASE_URL": "postgresql+psycopg://x/y"}
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    assert config.from_env().cookie_secure and not config.from_env().cleared
+    monkeypatch.setenv("LUMINA_HOSPITAL_APPROVAL", "MS office letter 12/2027")
+    assert config.from_env().cleared
+    for k in env:
+        with monkeypatch.context() as m:
+            m.delenv(k)
+            with pytest.raises(config.ConfigError):
+                config.from_env()
+
+
+def test_keys_can_be_rotated():
+    from cryptography.fernet import Fernet
+    old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+    blob = Vault([old]).seal("x")
+    assert Vault([new]).open(Vault([new, old]).rotate(blob)) == "x"
