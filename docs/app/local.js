@@ -179,11 +179,12 @@ const importKey = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [
 async function wrap(pw, raw) { const salt = crypto.getRandomValues(new Uint8Array(16)); return {salt, key: await seal(await fromPassword(pw, salt), raw)}; }
 async function unwrap(pw, a) { try { return await unseal(await fromPassword(pw, a.salt), a.key); } catch { return null; } }
 
-let hasBio = false, vault = null, me = null, cases = new Map(), seen = 0, wrong = 0, abort = null;
+/* without a password the key lies beside the data, so anyone holding the unlocked phone can open the cases */
+let open = false, hasBio = false, vault = null, me = null, cases = new Map(), seen = 0, wrong = 0, abort = null;
 const pics = new Map();
 function lock() { abort?.abort(); vault = me = null; cases = new Map(); for (const u of pics.values()) URL.revokeObjectURL(u); pics.clear(); }
 async function enter(raw) {
-  vault = await importKey(raw); me = json(await unseal(vault, await get('me'))); hasBio = !!(await get('bio')); seen = Date.now(); wrong = 0; abort = new AbortController();
+  vault = await importKey(raw); me = json(await unseal(vault, await get('me'))); hasBio = !!(await get('bio')); open = !!(await get('account'))?.open; seen = Date.now(); wrong = 0; abort = new AbortController();
   for (const k of await keys()) if (k.startsWith('case:')) {
     const c = json(await unseal(vault, await get(k)));
     if (c.updated < Date.now() - KEEP_DAYS * 864e5) { await erase(c); continue; }
@@ -193,7 +194,7 @@ async function enter(raw) {
   return who();
 }
 async function erase(c) { for (const p of c.pages) await del('page:' + p.id); await del('case:' + c.id); cases.delete(c.id); }
-const who = () => ({device: true, name: me.name, hospital: me.hospital, bio: hasBio, reader: !!me.api, free: isFree(), units: me.units || [], approval: me.approval || '', cleared: !isFree() && (me.approval || '').trim().length >= 10});
+const who = () => ({device: true, open, name: me.name, hospital: me.hospital, bio: hasBio, reader: !!me.api, free: isFree(), units: me.units || [], approval: me.approval || '', cleared: !isFree() && !open && (me.approval || '').trim().length >= 10});
 const badPassword = pw => pw.length < 12 ? 'Use at least 12 characters.' : new Set(pw).size < 5 ? 'Use a less repetitive password.' : '';
 /* fingerprint or face: the phone's own secure key wraps the same data key. The password always still works */
 const wrapKey = async (secret, use) => crypto.subtle.deriveKey({name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('lumina unlock')}, await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveKey']), {name: 'AES-GCM', length: 256}, false, use);
@@ -219,6 +220,7 @@ async function bioLogin() {
   return enter(raw);
 }
 async function checkPassword(pw) {
+  const plain = (await get('account'))?.open; if (plain) return plain;
   if (wrong >= 5) await new Promise(r => setTimeout(r, 5000));
   const raw = await unwrap(pw, await get('account'));
   if (!raw) { wrong++; stop(403, 'That password is wrong.'); }
@@ -399,8 +401,8 @@ async function docx(m, approval, practice) {
 
 /* ---- backup: the encrypted records as they are, useless without the password */
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }, unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-async function backup() {
-  const a = await get('account'), parts = [`{"lumina":1,"account":${JSON.stringify({salt: b64(a.salt), key: b64(a.key)})},"records":{`]; let n = 0;
+async function backup(pw) {
+  const kept = await get('account'), a = kept.open ? await wrap(pw, kept.open) : kept, parts = [`{"lumina":1,"account":${JSON.stringify({salt: b64(a.salt), key: b64(a.key)})},"records":{`]; let n = 0;
   for (const k of await keys()) if (k !== 'account' && k !== 'bio') parts.push(`${n++ ? ',' : ''}${JSON.stringify(k)}:"${b64(await get(k))}"`);
   return new Blob([...parts, '}}'], {type: 'application/json'});
 }
@@ -449,21 +451,21 @@ function out(c) {
 }
 export async function call(method, path, b) {
   const [p, query] = path.split('?'), s = p.split('/').slice(1);
-  if (p === '/state') return {account: !!(await get('account')), bio: !!(await get('bio'))};
+  if (p === '/state') return {account: !!(await get('account')), open: !!(await get('account'))?.open, bio: !!(await get('bio'))};
   if (p === '/bio-login') return bioLogin();
   if (p === '/create') {
     if (await get('account')) stop(409, 'This device already has an account.');
-    if (badPassword(b.password)) stop(422, badPassword(b.password));
+    if (b.password && badPassword(b.password)) stop(422, badPassword(b.password));
     const raw = crypto.getRandomValues(new Uint8Array(32));
     await put('me', await seal(await importKey(raw), {name: b.name.trim(), hospital: b.hospital.trim(), api: '', approval: ''}));
-    await put('account', await wrap(b.password, raw)); navigator.storage?.persist?.().catch(() => {});
+    await put('account', b.password ? await wrap(b.password, raw) : {open: raw}); navigator.storage?.persist?.().catch(() => {});
     return enter(raw);
   }
   if (p === '/login') return enter(await checkPassword(b.password));
   if (p === '/restore') return restore(b.file, b.password);
   if (p === '/logout') return lock(), {};
   if (p === '/wipe') { await db('readwrite', s => s.clear()); lock(); return {}; }
-  if (vault && seen < Date.now() - IDLE_MINUTES * 6e4) lock();
+  if (vault && !open && seen < Date.now() - IDLE_MINUTES * 6e4) lock();
   if (!vault) stop(401, 'Enter your password to continue.');
   if (!b?.quiet) seen = Date.now();
   if (p === '/me' && method === 'GET') return who();
@@ -481,9 +483,14 @@ export async function call(method, path, b) {
     else { if (!clean.title) clean.title = clean.dept || 'My unit'; if (i < 0) list.push({id: id(), ...clean}); else list[i] = {id: b.id, ...clean}; me.units = list.slice(0, 40); }
     await put('me', await seal(vault, me)); return who();
   }
-  if (p === '/password') { const raw = await checkPassword(b.current); if (badPassword(b.new)) stop(422, badPassword(b.new)); await put('account', await wrap(b.new, raw)); return who(); }
+  if (p === '/password') {
+    const raw = await checkPassword(b.current);
+    if (b.off) { await put('account', {open: raw}); await del('bio'); hasBio = false; open = true; return who(); }
+    if (badPassword(b.new)) stop(422, badPassword(b.new));
+    await put('account', await wrap(b.new, raw)); open = false; seen = Date.now(); return who();
+  }
   if (p === '/bio') { if (method === 'DELETE') { await del('bio'); hasBio = false; } else await addBio(b.password); return who(); }
-  if (p === '/backup') return backup();
+  if (p === '/backup') { if (open && badPassword(b?.password || '')) stop(422, badPassword(b?.password || '')); return backup(b?.password); }
   if (p === '/cases' && method === 'GET') return [...cases.values()].sort((a, b) => b.updated - a.updated).map(c => ({id: c.id, name: c.identity.name, ipno: c.identity.ipno, updated: c.updated, status: c.status, facts: c.facts.length, left: c.facts.filter(f => f.state === 'todo').length}));
   if (p === '/cases') { const usual = [...cases.values()].sort((a, b) => b.updated - a.updated)[0]?.identity, c = {id: id(), status: 'open', rev: 1, identity: {name: b.name.trim(), ipno: b.ipno.trim(), ...Object.fromEntries(USUAL.map(k => [k, usual?.[k] || '']))}, course: '', none: [], same: false, note: '', approval: null, final: null, facts: [], pages: [], history: [], updated: Date.now()}; cases.set(c.id, c); await touch(c); return {id: c.id}; }
   const c = s[0] === 'cases' ? cases.get(s[1]) : [...cases.values()].find(c => (s[0] === 'facts' ? c.facts : c.pages).some(x => x.id === s[1]));

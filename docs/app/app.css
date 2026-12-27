@@ -53,3 +53,4 @@ canvas{display:block;margin:10px auto;max-width:100%;max-height:62vh;touch-actio
 .means{margin-top:4px;font-size:15px;color:var(--soft)}.ask .means{color:var(--ink)}.means b{font-weight:700}
 .look+button{margin-top:8px;text-align:left}.pickmed{display:flex;gap:10px;align-items:center;margin-top:10px}.pickmed input[type=checkbox]{flex:none;width:28px;height:28px;min-height:0;margin:0}section{padding-bottom:10px}
 .pair .likely{border-width:3px;border-color:var(--blue)}
+.tick{display:flex;align-items:center;gap:12px;font-weight:500}.tick input{flex:none;width:26px;height:26px;min-height:0;margin:0}
