@@ -1,0 +1,152 @@
+"""Phone-sized run through the GitHub Pages version, with Anthropic's answers stubbed at the network."""
+import http.server
+import json
+import sys
+import threading
+from functools import partial
+from pathlib import Path
+
+from docx import Document
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from conftest import photo   # noqa: E402
+from stub import Fake        # noqa: E402
+
+site, out, PW = Path(sys.argv[1]), Path(sys.argv[2]), "correct horse 42"
+root = out / "www"
+root.mkdir(parents=True, exist_ok=True)
+link = root / "lumina-clinical-core"
+link.unlink(missing_ok=True)
+link.symlink_to(site.resolve())
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+srv = http.server.ThreadingHTTPServer(("localhost", 8400), partial(Quiet, directory=root))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = "http://localhost:8400/lumina-clinical-core/"
+for i in range(2):
+    (out / f"in{i}.jpg").write_bytes(photo(f"page {i}"))
+calls, busy = [], [1]
+
+
+def anthropic(route):
+    b = json.loads(route.request.post_data)
+    text = b["messages"][0]["content"][-1]["text"]
+    calls.append((b["model"], len(b["messages"][0]["content"]) - 1, "7 g" in text, route.request.headers.get("x-api-key")))
+    if busy:
+        busy.pop()
+        return route.fulfill(status=529, body="{}", headers={"access-control-allow-origin": "*"})
+    if "output_config" not in b:
+        a = Fake().course([])[0]
+    elif text.startswith("You are transcribing"):
+        a = json.dumps(Fake().first(b"")[0])
+    else:
+        a = json.dumps(Fake().second([], json.loads(text[text.index("Items: ") + 7:]))[0])
+    route.fulfill(json={"content": [{"type": "text", "text": a}], "stop_reason": "end_turn"}, headers={"access-control-allow-origin": "*"})
+
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path="/usr/bin/google-chrome")
+    ctx = b.new_context(viewport={"width": 390, "height": 844}, accept_downloads=True)
+    ctx.route("https://api.anthropic.com/**", anthropic)
+    g, errors = ctx.new_page(), []
+    g.on("pageerror", lambda e: errors.append(str(e)))
+    g.on("console", lambda m: m.type == "error" and "529" not in m.text and errors.append(m.text))
+    g.goto(URL)
+    g.wait_for_selector("text=Create account")
+    g.screenshot(path=out / "p1.png")
+    g.fill("#sn", "Dr Test")
+    g.fill("#sh", "City Hospital")
+    g.fill("#sp", PW)
+    g.click("button:text-is('Create account')")
+    g.wait_for_selector("text=No cases yet")
+
+    def new_case(name, files):
+        g.click("text=New case")
+        g.fill("#nm", name)
+        g.click("dialog button:text-is('Start')")
+        for f in files:
+            g.set_input_files("#gal", f)
+            g.click("text=Use photo")
+
+    new_case("By Hand", [out / "in0.jpg"])                    # no key: typed by hand
+    g.click("text=Save 1 page")
+    g.wait_for_selector("text=Page 1. Saved")
+    g.click("nav >> text=Check")
+    g.fill("#aL", "Hb")
+    g.fill("#aV", "11.4")
+    g.click("button:text-is('Add fact')")
+    g.wait_for_selector("text=1 of 1 checked")
+    g.click("[data-a=home]")
+    g.click("text=Settings")
+    g.fill("#kk", "sk-ant-" + "test" * 8)
+    g.click("text=Save key")
+    g.wait_for_selector("text=Connected.")
+    g.screenshot(path=out / "p2.png")
+    g.click("[data-a=home]")
+    new_case("Test <b>Person</b>", [out / "in0.jpg", out / "in1.jpg"])
+    g.click("text=Read 2 pages")
+    g.wait_for_selector("text=Check each fact", timeout=60000)
+    g.wait_for_timeout(600)
+    assert g.evaluate("[...document.querySelectorAll('.f img')].every(i => i.src.startsWith('blob:') && i.naturalWidth > 0)")
+    while g.locator("[data-a=alt]").count():
+        g.locator(".f:has([data-a=alt])").first.locator("[data-a=alt]").click()
+        g.locator(".f:has([data-a=alt])").first.locator("[data-a=ok]").click()
+        g.wait_for_timeout(80)
+    while g.locator("[data-a=ok]").count():
+        g.locator("[data-a=ok]").first.click()
+        g.wait_for_timeout(60)
+    g.reload()                                               # closing the app locks it and loses nothing
+    g.fill("#p", "wrong password")
+    g.click("button:text-is('Open')")
+    g.wait_for_selector("text=That password is wrong")
+    g.fill("#p", PW)
+    g.click("button:text-is('Open')")
+    g.click("text=All checked >> nth=0")
+    g.click("nav >> text=Summary")
+    g.click("text=Write it from confirmed facts")
+    g.click("text=I read it, use it")
+    g.wait_for_selector("dialog:not([open])", state="attached")
+    g.wait_for_timeout(300)
+    g.click("button:text-is('Sign off')")
+    g.fill("#ap", PW)
+    g.click("dialog button:text-is('Sign off')")
+    g.wait_for_selector("text=Signed off by Dr Test", timeout=15000)
+    g.screenshot(path=out / "p3.png")
+    with g.expect_download() as d:
+        g.click("text=Download Word file")
+    d.value.save_as(out / "pages.docx")
+    doc = Document(out / "pages.docx")
+    words = "\n".join(x.text for x in doc.paragraphs)
+    assert "Ceftriaxone 1 g" in words and "7 g" not in words and "Signed off in Lumina by Dr Test" in words
+    assert "NOT CLEARED" in doc.sections[0].header.paragraphs[0].text
+    raw = g.evaluate("""async () => { const d = await new Promise(r => { const q = indexedDB.open('lumina-clinical'); q.onsuccess = () => r(q.result); });
+      const all = await new Promise(r => { const q = d.transaction('k').objectStore('k').getAll(); q.onsuccess = () => r(q.result); });
+      return all.map(v => v instanceof Uint8Array ? new TextDecoder('latin1').decode(v) : JSON.stringify(v)).join(' '); }""")
+    assert not any(w in raw for w in ("Person", "Ceftriaxone", "sk-ant", "City Hospital", "JFIF")), "stored in clear"
+    g.click("[data-a=home]")
+    g.click("text=Settings")
+    with g.expect_download() as d:
+        g.click("text=Save a backup file")
+    d.value.save_as(out / "backup.json")
+    g.click("text=Erase everything on this device")
+    g.fill("#er", "ERASE")
+    g.click("dialog button:text-is('Erase')")
+    g.wait_for_selector("text=Create account")
+    g.set_input_files("#rf", out / "backup.json")
+    g.fill("#rp", PW)
+    g.click("button:text-is('Restore backup')")
+    g.wait_for_selector("text=Signed off")
+    ctx.set_offline(True)
+    g.reload()
+    g.wait_for_selector("button:text-is('Open')")
+    ctx.set_offline(False)
+    cdp = ctx.new_cdp_session(g)
+    print("install problems:", [e["errorId"] for e in cdp.send("Page.getInstallabilityErrors")["installabilityErrors"]])
+    print("reader calls:", sorted({c[:2] for c in calls}), "second saw first's value:", any(c[2] for c in calls if c[1] == 3))
+    print("width", g.evaluate("document.documentElement.scrollWidth"), "errors", errors)

@@ -10,6 +10,10 @@ Photograph the case sheet, check every fact, get the consultant's approval, down
 | Clinical rules and summary assembly | `lumina/clinical.py` |
 | Encryption, passwords, activity log | `lumina/security.py` |
 
+## GitHub Pages version (no server)
+
+`pages/` builds a version that runs entirely on one device: `python pages/build.py <folder>`, then publish the folder as the `gh-pages` branch. Same screens and clinical rules, with records encrypted by the owner's password in the browser. Differences: one doctor per device, sign-off by that doctor in place of a second person's approval, no shared cases, no password reset, and the API key belongs to the user. Pages under the same `github.io` address share browser storage, so keep untrusted pages off that account.
+
 ## Put it online from a phone (Render)
 
 `render.yaml` in the repository root uses Render's free web service with a free Neon database. It sleeps when nobody uses it and takes about a minute to wake. For daily hospital use, switch to the paid plan in `app/deploy/render-paid.yaml`, which adds a private database.
