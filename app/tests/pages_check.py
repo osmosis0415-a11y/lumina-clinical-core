@@ -38,6 +38,8 @@ def anthropic(route):
     b = json.loads(route.request.post_data)
     text = b["messages"][0]["content"][-1]["text"]
     calls.append((b["model"], len(b["messages"][0]["content"]) - 1, "7 g" in text, route.request.headers.get("x-api-key")))
+    if "output_config" not in b and text.startswith("Reply with"):
+        return route.fulfill(json={"content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn"}, headers={"access-control-allow-origin": "*"})
     if busy:
         busy.pop()
         return route.fulfill(status=529, body="{}", headers={"access-control-allow-origin": "*"})
@@ -50,13 +52,38 @@ def anthropic(route):
     route.fulfill(json={"content": [{"type": "text", "text": a}], "stop_reason": "end_turn"}, headers={"access-control-allow-origin": "*"})
 
 
+google, limits = [], [1]
+
+
+def gemini(route):
+    b = json.loads(route.request.post_data)
+    parts = b["contents"][0]["parts"]
+    model, text, cors = route.request.url.split("/models/")[1].split(":")[0], parts[-1]["text"], {"access-control-allow-origin": "*"}
+    google.append((model, len(parts) - 1))
+    if "bad" in route.request.headers.get("x-goog-api-key", ""):
+        return route.fulfill(status=400, json={"error": {"code": 400, "message": "API key not valid. Please pass a valid API key."}}, headers=cors)
+    if model == "gemini-3.1-flash-lite":                      # as if Google had retired the second model
+        return route.fulfill(status=404, json={"error": {"code": 404}}, headers=cors)
+    if len(parts) > 1 and limits:
+        limits.pop()
+        return route.fulfill(status=429, json={"error": {"details": [{"retryDelay": "1s"}]}}, headers=cors)
+    if text.startswith("Reply with"):
+        a = "OK"
+    elif text.startswith("You are transcribing"):
+        a = json.dumps(Fake().first(b"")[0])
+    else:
+        a = json.dumps(Fake().second([], json.loads(text[text.index("Items: ") + 7:]))[0])
+    route.fulfill(json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "hm", "thought": True}, {"text": a}]}}]}, headers=cors)
+
+
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/google-chrome")
     ctx = b.new_context(viewport={"width": 390, "height": 844}, accept_downloads=True)
     ctx.route("https://api.anthropic.com/**", anthropic)
+    ctx.route("https://generativelanguage.googleapis.com/**", gemini)
     g, errors = ctx.new_page(), []
     g.on("pageerror", lambda e: errors.append(str(e)))
-    g.on("console", lambda m: m.type == "error" and "529" not in m.text and errors.append(m.text))
+    g.on("console", lambda m: m.type == "error" and not any(x in m.text for x in ("529", "429", "404", "400")) and errors.append(m.text))
     g.goto(URL)
     g.wait_for_selector("text=Create account")
     g.screenshot(path=out / "p1.png")
@@ -146,6 +173,36 @@ with sync_playwright() as p:
     g.reload()
     g.wait_for_selector("button:text-is('Open')")
     ctx.set_offline(False)
+    g.fill("#p", PW)                                          # the free Google reader
+    g.click("button:text-is('Open')")
+    g.click("text=Settings")
+    g.fill("#da", "Ethics letter 12/2027")
+    g.click("text=Save details")
+    g.wait_for_selector("text=Saved.")
+    assert not g.locator("text=Not cleared for patient use yet").count()
+    g.fill("#kk", "AIza" + "bad" * 12)
+    g.click("text=Save key")
+    g.wait_for_selector("text=Google rejected the API key")
+    g.fill("#kk", "AIza" + "test" * 9)
+    g.click("text=Save key")
+    g.wait_for_selector("text=The key works and is saved.", timeout=15000)
+    g.wait_for_selector("text=Free AI reader: practice sheets only")
+    g.screenshot(path=out / "p4.png")
+    g.click("[data-a=home]")
+    new_case("Free One", [out / "in0.jpg"])
+    g.click("text=Read 1 page")
+    g.wait_for_selector("text=Check each fact", timeout=60000)
+    assert g.locator("text=Two readings differ").count() == 1
+    while g.locator("[data-a=ok]").count():
+        g.locator("[data-a=ok]").first.click()
+        g.wait_for_timeout(60)
+    g.click("nav >> text=Summary")
+    with g.expect_download() as d:
+        g.click("text=Download draft")
+    d.value.save_as(out / "free.docx")
+    head = Document(out / "free.docx").sections[0].header.paragraphs[0].text
+    assert "PRACTICE" in head and "NOT CLEARED" in head, head
+    print("google calls:", google)
     cdp = ctx.new_cdp_session(g)
     print("install problems:", [e["errorId"] for e in cdp.send("Page.getInstallabilityErrors")["installabilityErrors"]])
     print("reader calls:", sorted({c[:2] for c in calls}), "second saw first's value:", any(c[2] for c in calls if c[1] == 3))

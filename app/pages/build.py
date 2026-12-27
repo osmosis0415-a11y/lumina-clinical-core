@@ -57,13 +57,13 @@ async function signIn() {
 function settings() {
   header('Settings', true);
   main.innerHTML = `<h1>Settings</h1>
-  <h2>AI reading</h2><p>${me.reader ? 'Connected. Photos go straight from this device to Anthropic, using your key.' : 'Not connected. You can type the facts yourself, or add your own Anthropic API key to have photos read.'}</p>
-  <form id="kf"><label>Anthropic API key<input id="kk" type="password" autocomplete="off" placeholder="${me.reader ? 'Saved' : 'sk-ant-…'}" required></label><p class="soft">Set a monthly spending limit on the key first. It is stored encrypted on this device.</p><div class="row"><button class="pri">Save key</button>${me.reader ? '<button type="button" data-a="nokey">Remove key</button>' : ''}</div></form>
+  <h2>AI reading</h2><p>${me.free ? 'Connected to Google Gemini, free plan. <b>Practice sheets only.</b> Google may use what you send, and its staff may read it.' : me.reader ? 'Connected. Photos go straight from this device to Anthropic, using your key.' : 'Not connected. You can type the facts yourself, or add your own API key to have photos read.'}</p>
+  <form id="kf"><label>API key<input id="kk" type="password" autocomplete="off" placeholder="${me.reader ? 'Saved' : 'AIza… or sk-ant-…'}" required></label><p class="soft">Google Gemini: free key from aistudio.google.com, for practice sheets only. Anthropic: paid, so set a monthly spending limit first. The key is tested, then stored encrypted on this device.</p><div class="row"><button class="pri">Save key</button>${me.reader ? '<button type="button" data-a="nokey">Remove key</button>' : ''}</div></form>
   <h2>Your details</h2><form id="df"><label>Your name<input id="dn" maxlength="200" value="${esc(me.name)}" required></label><label>Hospital<input id="dh" maxlength="200" value="${esc(me.hospital)}" required></label><label>Reference of the hospital’s written approval<input id="da" maxlength="200" value="${esc(me.approval)}"></label><p class="soft">Until this is filled in, every screen and Word file says “Not cleared for patient use”.</p><button>Save details</button></form>
   <h2>Backup</h2><p>Cases exist only on this device. A backup is encrypted and opens only with your password.</p><div class="row"><button data-a="backup">Save a backup file</button></div>
   <h2>Change password</h2><form id="pf"><label>Current password<input id="p" type="password" autocomplete="current-password" required></label><label>New password<input id="n" type="password" autocomplete="new-password" minlength="12" required></label><button>Change password</button></form>
   <h2>Erase</h2><div class="row"><button data-a="forgot">Erase everything on this device</button></div>`;
-  const on = (f, fn) => { $(f).onsubmit = e => { e.preventDefault(); act(async () => { me = await fn(); settings(); say('Saved.'); $('#msg').className = 'good'; }, $(f + ' button')); }; };
+  const on = (f, fn) => { $(f).onsubmit = e => { e.preventDefault(); act(async () => { me = await fn(); settings(); say(f === '#kf' ? 'The key works and is saved.' : 'Saved.'); $('#msg').className = 'good'; }, $(f + ' button')); }; };
   on('#kf', () => api('POST', '/me', {api: $('#kk').value}));
   on('#df', () => api('POST', '/me', {name: $('#dn').value, hospital: $('#dh').value, approval: $('#da').value}));
   on('#pf', () => api('POST', '/password', {current: $('#p').value, new: $('#n').value}));
@@ -73,6 +73,7 @@ swap("""'<span></span>' : '<button class="bare" data-a="out">Sign out</button>'"
      """'<span></span>' : '<span><button class="bare" data-a="settings">Settings</button><button class="bare" data-a="out">Lock</button></span>'""")
 swap("const m = $('#msg');", "const m = $('#msg'); m.className = '';")
 swap("  if (me.must_change) return newPassword();\n  if (me.role === 'admin') return admin();\n", "")
+swap("""${me.cleared ? '' : '<p class="trial">Not""", """${me.free ? '<p class="trial">Free AI reader: practice sheets only. Never photograph a real patient’s sheet with it.</p>' : me.cleared ? '' : '<p class="trial">Not""")
 swap("x.status === 'approved' ? 'Approved' :", "x.status === 'approved' ? 'Signed off' :")
 swap("const next = await api('GET', '/cases/' + id);", "const next = await api('GET', '/cases/' + id, {quiet: true});")
 swap("new: 'Uploaded, not read yet'", "new: 'Saved, not read yet'")
@@ -120,7 +121,7 @@ dump = lambda v: json.dumps(v, ensure_ascii=False)
         "FIRST_SCHEMA": ai.FIRST_SCHEMA, "SECOND_SCHEMA": ai.SECOND_SCHEMA}.items()))
 html = (ROOT / "web/index.html").read_text()
 csp = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' "
-       "https://api.anthropic.com; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'")
+       "https://api.anthropic.com https://generativelanguage.googleapis.com; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'")
 html = re.sub(r'(href|src)="/', r'\1="./', html).replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="{csp}">\n<meta name="referrer" content="no-referrer">\n<meta name="description" content="Turn case sheet photos into a checked discharge summary, on your own device.">')
 html = html.replace('<script type="module"', '<script src="./jszip.min.js"></script>\n<script type="module"')
 (out / "index.html").write_text(html)
@@ -133,7 +134,7 @@ for icon in man["icons"]:
     icon["src"] = "." + icon["src"]
 (out / "manifest.webmanifest").write_text(dump(man))
 sw = (ROOT / "web/sw.js").read_text()
-for a, b in (("lumina-shell-1", "lumina-pages-1"),
+for a, b in (("lumina-shell-1", "lumina-pages-2"),
              ("['/', '/app.css', '/app.js', '/icon-192.png', '/manifest.webmanifest']",
               "['', 'app.css', 'app.js', 'local.js', 'reader.js', 'jszip.min.js', 'icon-192.png', 'manifest.webmanifest'].map(f => new URL(f, self.registration.scope).pathname)"),
              ("Nothing from /api is ever stored.", "Clinical data is never stored here."),
