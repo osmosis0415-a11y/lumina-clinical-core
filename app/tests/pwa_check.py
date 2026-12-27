@@ -35,7 +35,7 @@ with sync_playwright() as p:
     cdp = ctx.new_cdp_session(g)
     print("install problems:", cdp.send("Page.getInstallabilityErrors")["installabilityErrors"])
     print("manifest problems:", cdp.send("Page.getAppManifest")["errors"])
-    print("stored files:", g.evaluate("caches.open('lumina-shell-1').then(c=>c.keys()).then(k=>k.map(r=>new URL(r.url).pathname))"))
+    print("stored files:", g.evaluate("caches.open('lumina-shell-2').then(c=>c.keys()).then(k=>k.map(r=>new URL(r.url).pathname))"))
     ctx.set_offline(True)
     g.reload()
     g.wait_for_selector("text=No connection")
