@@ -21,13 +21,20 @@ const num = t => { const m = /\d+(?:\.\d+)?/.exec(String(t).replace(/(\d),(?=\d{
 const day = t => { const m = /(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/.exec(t || ''); if (!m || m[2] > 12 || m[1] > 31) return null; return Date.UTC(+m[3] % 100 + 2000, m[2] - 1, +m[1]) / 864e5; };
 function dose(text, re) {
   const at = re.exec(text); if (!at || /\/\s*kg|infusion/i.test(text)) return null;
-  const m = /^[^+/]{0,30}?(\d+(?:[.,]\d+)?)\s*(mcg|µg|ug|mg|gms?|g)\b/i.exec(text.slice(at.index + at[0].length)); if (!m) return null;
+  const m = /^[^+/]{0,30}?(\d+(?:[.,]\d+)?|\.\d+)\s*(mcg|µg|ug|mg|gms?|g)\b/i.exec(text.slice(at.index + at[0].length)); if (!m) return null;
   const n = +m[1].replace(',', m[1].split(',')[1]?.length === 3 ? '' : '.'), u = m[2].toLowerCase();
   return {mg: /^(mcg|µg|ug)$/.test(u) ? n / 1000 : u[0] === 'g' ? n * 1000 : n, said: `${m[1]} ${m[2]}`};
 }
-/* returns [{ids, text}] */
+/* ways of writing a dose that have caused harm, from the error-prone lists of ISMP and ISMP Canada */
+const RISKY = [
+  [/(\d)\s*u\b(?!\/)/gi, 'The U can be read as a zero.', '$1 units'], [/(^|[^\d.])(\.\d+\s*(?:mg|mcg|gm?|ml|units?)\b)/gi, 'The dose starts with a decimal point, which is easy to miss.', '$10$2'],
+  [/(\d)\.0+(?=\s*(?:mg|mcg|gm?|ml|units?)\b)/gi, 'The “.0” can be read as ten times the dose.', '$1'], [/(\d)\s*(?:µg|μg|ug)\b/gi, 'µg can be read as mg.', '$1 mcg'],
+  [/\bq\.?o\.?d\b\.?/gi, 'QOD can be read as daily.', 'every other day'], [/\bq\.?d\b\.?/gi, 'QD can be read as four times a day.', 'daily'],
+];
+const DRUG_SHORT = /\b(MS|MSO4|MGSO4|MTX|HCT|HCTZ|AZT|CPZ|TXA|PTU)\b/;
+/* returns [{ids, text, fix}] */
 export function hints(c) {
-  const out = [], fs = c.facts.filter(f => f.state !== 'no'), of = (...k) => fs.filter(f => k.includes(f.section)), say = (f, text) => out.push({ids: f.map(f => f.id), text});
+  const out = [], fs = c.facts.filter(f => f.state !== 'no'), of = (...k) => fs.filter(f => k.includes(f.section)), say = (f, text, fix) => out.push({ids: f.map(f => f.id), text, fix});
   const meds = of('treatment', 'dcmeds'), found = new Map();
   for (const f of meds) for (const d of DRUGS) {
     if (!d.re.test(`${f.label} ${f.value}`)) continue;
@@ -36,6 +43,14 @@ export function hints(c) {
     const q = dose(f.value, d.re.test(f.value) ? d.re : /^/);
     if (q && d.max && q.mg > d.max) say([f], `${q.said} is more than the usual adult dose of ${d.name.toLowerCase()}. Check the photo.`);
     if (d.name === 'Methotrexate' && /\b(od|bd|tds|tid|qid|daily|once a day|1-0-0|0-0-1|0-1-0|1-0-1|1-1-1)\b/i.test(f.value) && !/week/i.test(f.value)) say([f], 'Methotrexate is usually given once a week, not daily. Check the photo.');
+  }
+  const bare = meds.filter(f => /^(tab|cap|inj|syp|syr)\.?\s*[a-z][a-z .-]*?\s\d+(\.\d+)?(?![\d.])(?!\s*[-/x\u00d7]\s*\d)/i.test(f.value.trim()) && !/\d\s*(mcg|\u00b5g|ug|mg|gms?|g|ml|iu|units?|u|%|meq|mmol|drops?|puffs?|amps?|vials?|sachets?|tsp|k)\b/i.test(f.value));
+  if (bare.length) say(bare, bare.length > 1 ? `${bare.length} medicines have a dose with no unit. Add mg, mcg, g or ml if the sheet shows it.` : 'This dose has no unit. Add mg, mcg, g or ml if the sheet shows it.');
+  for (const f of meds) {
+    let fix = f.value; const why = [];      // safer wording for the same dose, put in only if the person taps it
+    for (const [re, text, to] of RISKY) { const next = fix.replace(re, (...m) => to.replace(/\$(\d)/g, (_, i) => m[i])); if (next !== fix) { why.push(text); fix = next; } }
+    if (why.length) say([f], why.join(' '), fix);
+    const s = DRUG_SHORT.exec(f.value.toUpperCase()); if (s && (f.section === 'dcmeds' || /^(MS|HCT|AZT|CPZ)$/.test(s[1]))) say([f], `${s[1]} can be taken for another drug. Write the name in full.`);
   }
   const allergy = of('allergy').filter(f => !/\b(nkda|no|nil|not|none)\b/i.test(f.value));
   for (const [family, re, label] of [['penicillin', /penicillin|amox|ampi|augmentin/i, 'penicillin'], ['sulfa', /sul(f|ph)a|septran|cotrimoxazole/i, 'sulfa drugs']]) {

@@ -50,3 +50,5 @@ dialog{border:0;border-radius:26px;padding:20px;background:var(--bg);color:var(-
 canvas{display:block;margin:10px auto;max-width:100%;max-height:62vh;touch-action:none;cursor:crosshair;border-radius:10px}code{font-size:17px;overflow-wrap:anywhere;user-select:all}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .hero.top{padding-top:calc(36px + env(safe-area-inset-top))}.note.plain{background:var(--field)}.with .grow{flex:1}
+.means{margin-top:4px;font-size:15px;color:var(--soft)}.ask .means{color:var(--ink)}.means b{font-weight:700}
+.look+button{margin-top:8px;text-align:left}.pickmed{display:flex;gap:10px;align-items:center;margin-top:10px}.pickmed input[type=checkbox]{flex:none;width:28px;height:28px;min-height:0;margin:0}section{padding-bottom:10px}

@@ -24,7 +24,7 @@ export function agree(section, label, first, second) {
   if (CRITICAL.has(section)) return a.length === b.length && a.every((x, i) => x === b[i] || (Math.min(x.length, b[i].length) > 4 && similar(x, b[i]) >= .85));
   return similar(a.join(' ').slice(0, 600), b.join(' ').slice(0, 600)) >= .6;
 }
-const OWN = new Set(['allergy', 'treatment', 'dcmeds']);
+const OWN = new Set(['allergy', 'dcmeds']);
 const ownCheck = f => !f.sure || f.second !== 'same' || OWN.has(f.section);
 const dateKey = t => { const m = /(\d{1,2})\D+(\d{1,2})(?:\D+(\d{2,4}))?/.exec(t || ''); return m ? (+(m[3] || 0) % 100) * 1e4 + +m[2] * 100 + +m[1] : 0; };
 const key3 = f => [f.section, norm(f.label), norm(f.date), norm(f.value)].join('|');
@@ -62,6 +62,29 @@ function testOf(label) {
   for (const [p, [, cols]] of PANELS.entries()) for (const [c, [, names]] of cols.entries()) if (names.includes(key)) return [p, c];
   return null;
 }
+/* heading and cell texts for one test; units move into the heading only when that is certain */
+function column(title, units, values) {
+  const parts = values.map(v => /^([<>]?\s*\d[\d,]*(?:\.\d+)?)\s*([^\d\s.,/x-].*|\/[a-z].*)$/.exec(v.trim()));
+  if (parts.every(Boolean) && new Set(parts.map(p => p[2].toLowerCase())).size === 1) return [`${title}(${parts[0][2]})`, parts.map(p => p[1])];
+  if (values.every(v => /^[<>]?\s*\d[\d,]*(\.\d+)?$/.test(v.trim()))) {
+    const found = values.map(v => +numbers(v)[0]), fits = units.filter(([, low, high]) => found.every(n => low <= n && n <= high));
+    if (fits.length === 1) return [`${title}(${fits[0][0]})`, values];
+  }
+  return [title, values];
+}
+/* adds the usual unit to a vital sign written as a bare number */
+function vitalUnit(f) {
+  const v = f.value.trim(), l = norm(f.label), n = +v; let u = '';
+  if (/^\d{2,3}\s*\/\s*\d{2,3}$/.test(v) && l.startsWith('bp')) u = ' mmHg';
+  else if (/^\d{1,3}(\.\d+)?$/.test(v)) {
+    if (/^(pulse|pr|hr)\b/.test(l) && n >= 20 && n <= 260) u = ' bpm';
+    else if (/^rr\b/.test(l) && n >= 4 && n <= 90) u = ' cpm';
+    else if (l.startsWith('spo2') && n >= 30 && n <= 100) u = '%';
+    else if (/^temp/.test(l) && ((n >= 90 && n <= 110) || (n >= 30 && n <= 44))) u = n >= 90 ? ' \u00b0F' : ' \u00b0C';
+    else if (l.startsWith('grbs') && n >= 40 && n <= 1500) u = ' mg/dL';
+  }
+  return {...f, value: v + u};
+}
 /* blood group, then one dated table for each panel, then every other result on its own line */
 function results(rows) {
   const out = [], rest = [], grids = {};
@@ -72,9 +95,10 @@ function results(rows) {
     else rest.push({line: [[(f.date ? `${f.date} ` : '') + line(f), 1]]});
   }
   for (const p of Object.keys(grids).map(Number).sort((a, b) => a - b)) {
-    const used = [...new Set([...grids[p].values()].flatMap(r => Object.keys(r).map(Number)))].sort((a, b) => a - b), [title, cols] = PANELS[p];
+    const days = [...grids[p].values()], [title, cols] = PANELS[p], used = [...new Set(days.flatMap(r => Object.keys(r).map(Number)))].sort((a, b) => a - b);
+    const columns = used.map(c => { const [head, texts] = column(cols[c][0], cols[c][2], days.flatMap(r => r[c] || [])); let i = 0; return [head, ...days.map(r => (r[c] || []).map(() => texts[i++]).join(' / '))]; });
     if (title) out.push({gap: 1}, {line: [[title, 1]]});
-    out.push({table: [['DATE', ...used.map(c => cols[c][0])], ...[...grids[p]].map(([d, r]) => [d, ...used.map(c => (r[c] || []).join(' / '))])]});
+    out.push({table: ['DATE', ...grids[p].keys()].map((d, i) => [d, ...columns.map(c => c[i])])});
   }
   return [...out, ...(Object.keys(grids).length ? [{gap: 1}] : []), ...rest];
 }
@@ -94,7 +118,7 @@ export function build(identity, facts, course, hospital) {
   const exam = confirmed(facts, 'exam'), vital = exam.filter(f => /^(pulse|pr|hr|bp|temp|temperature|rr|spo2|grbs)\b/.test(norm(f.label))), general = exam.filter(f => !vital.includes(f) && /^(general|ge|gc|)$|general/.test(norm(f.label)));
   if (exam.length) {
     out.push({line: [['ON EXAMINATION: ', 1], [general.map(f => f.value).join(' '), 0]]});
-    if (vital.length) out.push({line: [[vital.map(dated).join('   '), 1]]});
+    if (vital.length) out.push({line: [[vital.map(f => dated(vitalUnit(f))).join('   '), 1]]});
     for (const f of exam) if (!vital.includes(f) && !general.includes(f)) out.push({line: [[`${f.label}: `, 1], [(f.date ? `${f.date}: ` : '') + f.value, 0]]});
   }
   const tests = confirmed(facts, 'investigations');
@@ -151,7 +175,7 @@ async function enter(raw) {
   return who();
 }
 async function erase(c) { for (const p of c.pages) await del('page:' + p.id); await del('case:' + c.id); cases.delete(c.id); }
-const who = () => ({device: true, name: me.name, hospital: me.hospital, bio: hasBio, reader: !!me.api, free: isFree(), approval: me.approval || '', cleared: !isFree() && (me.approval || '').trim().length >= 10});
+const who = () => ({device: true, name: me.name, hospital: me.hospital, bio: hasBio, reader: !!me.api, free: isFree(), units: me.units || [], approval: me.approval || '', cleared: !isFree() && (me.approval || '').trim().length >= 10});
 const badPassword = pw => pw.length < 12 ? 'Use at least 12 characters.' : new Set(pw).size < 5 ? 'Use a less repetitive password.' : '';
 /* fingerprint or face: the phone's own secure key wraps the same data key. The password always still works */
 const wrapKey = async (secret, use) => crypto.subtle.deriveKey({name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('lumina unlock')}, await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveKey']), {name: 'AES-GCM', length: 256}, false, use);
@@ -331,6 +355,7 @@ async function restore(file, pw) {
 }
 
 /* ---- the calls the screens make */
+const UNIT = ['title', ...USUAL, 'followup'];
 const touch = async c => { c.rev++; c.updated = Date.now(); if (vault && cases.get(c.id) === c) await put('case:' + c.id, await seal(vault, c)); };
 const summary = c => build(c.identity, c.facts, c.course, me.hospital);
 const judged = c => me.api ? c.pages : c.pages.map(p => p.status === 'new' ? {...p, status: 'done'} : p);
@@ -340,7 +365,22 @@ function usualLines(c) {
   for (const o of cases.values()) if (o !== c) for (const f of new Map(o.facts.filter(f => f.state === 'ok' && ['advice', 'followup', 'condition'].includes(f.section) && f.value.length <= 90).map(f => [norm(f.value), f])).values()) {
     const k = f.section + norm(f.value), n = count.get(k) || {section: f.section, value: f.value, n: 0}; n.n++; count.set(k, n);
   }
+  const unit = (me.units || []).find(u => u.followup && u.dept === c.identity.dept && u.chief === c.identity.chief);
+  if (unit) { const k = 'followup' + norm(unit.followup); count.set(k, {section: 'followup', value: unit.followup, n: 999}); }
   return [...count.values()].filter(u => u.n > 1 && !have.has(norm(u.value))).sort((a, b) => b.n - a.n).slice(0, 8);
+}
+/* how the reader has done over every case on this device. A line it missed counts against it; advice typed at the end does not */
+function score() {
+  const by = {}; let right = 0, all = 0;
+  for (const c of cases.values()) {
+    if (!c.facts.some(f => f.original != null)) continue;
+    const home = c.facts.some(f => f.original != null && f.section === 'dcmeds');      // medicines chosen by the doctor were not missed by the reader
+    for (const f of c.facts) {
+      const read = f.original != null; if (f.state === 'todo' || (!read && (f.second !== 'hand' || f.state === 'no' || ['advice', 'followup', 'condition', ...(home ? [] : ['dcmeds'])].includes(f.section)))) continue;
+      const good = read && f.state === 'ok' && norm(f.value) === norm(f.original), s = by[f.section] ??= {right: 0, all: 0}; s.all++; all++; if (good) { s.right++; right++; }
+    }
+  }
+  return {right, all, by};
 }
 function out(c) {
   const done = c.facts.filter(f => f.original != null && f.state !== 'todo'), fixed = done.filter(f => f.state === 'ok' && norm(f.value) !== norm(f.original));
@@ -373,6 +413,13 @@ export async function call(method, path, b) {
     if (key && !/^(sk-ant-|AIza|AQ\.)\S{20,}$/.test(key)) stop(422, 'That does not look like an API key. Google keys start with AIza or AQ. and Anthropic keys start with sk-ant-.');
     for (const k of ['name', 'hospital', 'approval', 'api']) if (b[k] != null) me[k] = b[k].trim();
     if (key) try { await ask(models()[0], 'Reply with the word OK.'); } catch (e) { me.api = old; throw e; }        // proves the key works before it is kept
+    await put('me', await seal(vault, me)); return who();
+  }
+  if (p === '/score') return score();
+  if (p === '/units') {
+    const list = [...(me.units || [])], clean = Object.fromEntries(UNIT.map(k => [k, String(b[k] || '').trim().slice(0, 400)])), i = list.findIndex(u => u.id === b.id);
+    if (method === 'DELETE') me.units = list.filter(u => u.id !== b.id);
+    else { if (!clean.title) clean.title = clean.dept || 'My unit'; if (i < 0) list.push({id: id(), ...clean}); else list[i] = {id: b.id, ...clean}; me.units = list.slice(0, 40); }
     await put('me', await seal(vault, me)); return who();
   }
   if (p === '/password') { const raw = await checkPassword(b.current); if (badPassword(b.new)) stop(422, badPassword(b.new)); await put('account', await wrap(b.new, raw)); return who(); }
@@ -419,7 +466,7 @@ export async function call(method, path, b) {
   else if (s[2] === 'confirm') {
     const fs = b.facts.map(r => [c.facts.find(f => f.id === r.id), r.ver]);
     if (fs.some(([f, v]) => !f || f.ver !== v || f.state !== 'todo')) stop(409, 'Something changed. The latest version is now shown.');
-    if (fs.some(([f]) => ownCheck(f) || !f.value || f.value.includes('[?]'))) stop(422, 'Medicines, allergies and doubtful readings are checked one at a time.');
+    if (fs.some(([f]) => ownCheck(f) || !f.value || f.value.includes('[?]'))) stop(422, 'Allergies, discharge medicines and doubtful readings are checked one at a time.');
     for (const [f] of fs) change(f, 'ok');
   }
   else if (s[2] === 'approve') {
