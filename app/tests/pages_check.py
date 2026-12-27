@@ -103,6 +103,15 @@ with sync_playwright() as p:
     g.click("text=Save and go to summary")
     g.wait_for_selector(".paper >> text=Tab Paracetamol 500 mg SOS")
     assert "11.4" in g.inner_text(".paper table >> nth=1") and "1,50,000" in g.inner_text(".paper table >> nth=1")
+    g.click("text=Continue checking") if g.locator("text=Continue checking").count() else None
+    g.click("nav >> text=Check")                              # the second look, on a slip like one in a real summary
+    g.fill("#t-treatment", "TAB PANTOP 400 MG 1-0-1 X 5 DAYS\nTab Pantop 40 mg OD")
+    g.click("text=Save and go to summary")
+    g.wait_for_selector("text=400 MG is more than the usual adult dose of pantoprazole")
+    assert g.locator("h3:text-is('Worth a second look') + ul li").count() == 1
+    g.screenshot(path=out / "p7.png")
+    g.click("[data-a=today]")
+    g.wait_for_selector(".paper >> text=/DOD: \\d\\d/")
     g.click("text=None of these are in the sheet")
     g.wait_for_selector("text=Not found in the case sheet", state="detached")
     g.click("[data-a=home]")
@@ -173,7 +182,7 @@ with sync_playwright() as p:
     g.wait_for_selector("text=Signed off")
     g.set_input_files("#gal", out / "in1.jpg")                # the next case starts with the same department and doctors
     g.click("dialog #no")
-    g.wait_for_selector("h2:text-is('Cases')")
+    g.wait_for_selector("h2:text-is('Your cases')")
     assert g.locator(".cases li").count() == 2                # a case with no photo is not kept
     g.click("text=Settings")
     g.click("text=Erase everything on this device")

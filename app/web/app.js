@@ -1,3 +1,4 @@
+import {hints} from './hints.js';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const main = $('#main'), dlg = $('#dlg');
@@ -6,6 +7,10 @@ const PATIENT = {name: 'Patient name', ipno: 'IP number', uhid: 'UHID number', w
 const TEAM = {dept: 'Department', chief: 'Unit chief', consultant: 'Consultants', pgs: 'Duty postgraduates', emergency: 'Emergency contact', explained_by: 'Summary explained by'};
 let me = null, c = null, view = 'photos', timer = 0, busy = false;
 const typed = new Map();             // text being edited, by fact
+
+/* a case sheet with its checked mark, drawn once and used on the first screens */
+const ART = `<svg viewBox="0 0 170 160" aria-hidden="true"><rect x="38" y="22" width="92" height="120" rx="14" fill="#1c30c4" transform="rotate(8 84 82)"/><g transform="rotate(-6 84 80)"><rect x="34" y="14" width="92" height="122" rx="14" fill="#fff"/><rect x="60" y="6" width="40" height="18" rx="9" fill="#15163a"/><rect x="46" y="58" width="68" height="17" rx="5" fill="#ffd23f"/><g fill="none" stroke="#2f4bff" stroke-width="5" stroke-linecap="round"><path d="M48 43c6-7 9 6 15 0s9 6 15 0 9 5 14 0M50 67c6-7 9 6 15 0s9 6 15 0 9 5 15 0 7 3 10 0M48 91c6-7 9 6 15 0s9 6 14 0M48 113c6-7 9 6 15 0s9 5 12 0"/></g></g><circle cx="126" cy="116" r="29" fill="#8ff0c5"/><path d="M112 117l10 10 19-21" fill="none" stroke="#15163a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const hello = () => { const h = new Date().getHours(); return h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 
 const say = t => { const m = $('#msg'); m.textContent = t || ''; m.hidden = !t; if (t) m.scrollIntoView({block: 'nearest'}); };
 
@@ -48,7 +53,7 @@ function setup() {
 
 /* ---- sign in */
 function signIn() {
-  main.innerHTML = `<h1>Lumina Clinical</h1><p class="gap">Sign in with the account your hospital gave you.</p>
+  main.innerHTML = `<div class="hero top"><div class="hi"><div><h1>Lumina Clinical</h1><p class="soft gap">Sign in with the account your hospital gave you.</p></div>${ART}</div></div>
   <form id="f"><label>Username<input id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label>Password<input id="p" type="password" autocomplete="current-password" required></label><button class="pri">Sign in</button></form><div id="inst">${installBox()}</div>`;
   $('#f').onsubmit = e => { e.preventDefault(); act(async () => { me = await api('POST', '/login', {username: $('#u').value, password: $('#p').value}); home(); }, $('#f button')); };
 }
@@ -74,9 +79,11 @@ async function home() {
   if (me.role === 'admin') return admin();
   header(me.hospital);
   const list = await api('GET', '/cases');
-  const st = x => x.status === 'approved' ? 'Approved' : x.status === 'submitted' ? (x.yours ? '<span class="tag">Needs your approval</span>' : 'Sent for approval') : x.left ? `<span class="tag">${x.left} to check</span>` : x.facts ? 'Ready' : 'Started';
-  main.innerHTML = `${pickers('Photograph a case sheet')}
-  ${list.length ? `<h2>Cases</h2><ul class="cases">${list.map(x => `<li><button data-a="case" data-i="${x.id}"><span><b>${esc(x.name) || 'No name yet'}</b><br><span class="soft">${x.ipno ? `IP ${esc(x.ipno)}, ` : ''}${when(x.updated)}</span></span><span>${st(x)}</span></button></li>`).join('')}</ul>` : '<ol class="how"><li>Photograph each page.</li><li>Check the facts beside the photo.</li><li>Sign off and get the Word file.</li></ol>'}`;
+  const st = x => x.status === 'approved' ? '<span class="tag fine">Approved</span>' : x.status === 'submitted' ? (x.yours ? '<span class="tag">Needs your approval</span>' : 'Sent for approval') : x.left ? `<span class="tag">${x.left} to check</span>` : x.facts ? '<span class="tag fine">Ready</span>' : 'Started';
+  const open = list.filter(x => x.left || x.yours).length;
+  main.innerHTML = `<div class="hero"><div class="hi"><div><h1>${hello()}, ${esc(me.name)}</h1><p class="soft gap">${open ? `${open} case${open > 1 ? 's' : ''} waiting for you.` : list.length ? 'Nothing waiting. Start the next one.' : 'From case sheet to Word file in three steps.'}</p></div>${ART}</div>${pickers('Photograph a case sheet')}</div>
+  ${list.length ? `<h2>Your cases</h2>${list.length > 5 ? '<input id="find" type="search" placeholder="Find by name or IP number" aria-label="Find a case">' : ''}<ul class="cases">${list.map(x => `<li><button data-a="case" data-i="${x.id}"><span class="face k${[...x.id].reduce((n, l) => n + l.charCodeAt(0), 0) % 4}" aria-hidden="true">${esc((x.name.trim()[0] || '?').toUpperCase())}</span><span class="mid"><b>${esc(x.name) || 'No name yet'}</b><br><span class="soft">${x.ipno ? `IP ${esc(x.ipno)}, ` : ''}${when(x.updated)}</span></span><span>${st(x)}</span></button></li>`).join('')}</ul>` : '<ol class="how"><li>Photograph each page</li><li>Check the facts beside the photo</li><li>Sign off and get the Word file</li></ol>'}`;
+  if ($('#find')) $('#find').oninput = e => { const q = e.target.value.trim().toLowerCase(); main.querySelectorAll('.cases li').forEach(li => { li.hidden = !li.innerText.toLowerCase().includes(q); }); };
   onPick(async files => {
     const r = await api('POST', '/cases', {name: '', ipno: ''});
     c = await api('GET', '/cases/' + r.id); view = 'photos'; draw();
@@ -92,6 +99,7 @@ async function refresh() { if (c) { c = await api('GET', '/cases/' + c.id); redr
 const pending = () => c.pages.filter(p => p.status === 'queued' || p.status === 'reading').length;
 function draw() {
   if (!c) return;
+  notes = hints(c);
   header(c.identity.name || 'New case', true);
   ({photos, check, summary})[view]();
   clearTimeout(timer);
@@ -170,13 +178,17 @@ const hide = (blob, i, n) => new Promise(async done => {
 let step = null; const editing = new Set();
 const groups = () => c.pages.flatMap(p => [1, 2, 3, 0].map(part => ({key: p.id + part, p, part, facts: c.facts.filter(f => f.page === p.id && f.part === part)})).filter(g => g.facts.length));
 const isTodo = f => f.state === 'todo';
+let notes = [];                       // what the second look found, worked out again at every draw
+const noted = f => notes.filter(n => n.ids.includes(f.id));
+const needs = f => f.own_check || noted(f).length > 0;
+const look = f => noted(f).map(n => `<p class="look">${esc(n.text)}</p>`).join('');
 function row(f) {
   const lock = c.status !== 'open', torn = f.value.includes('[?]'), name = `<b>${esc(f.label) || SECTIONS[f.section]}</b>${f.date ? ` <span class="soft">${esc(f.date)}</span>` : ''}`, b = (a, t, k = '') => `<button class="${k}" data-a="${a}" data-i="${f.id}">${t}</button>`;
   if (!lock && (editing.has(f.id) || (isTodo(f) && torn))) return `<div class="r edit"><div>${name}${torn ? ' <span class="tag">Hard to read</span>' : ''}<textarea rows="1" data-v="${f.id}" aria-label="${esc(f.label)}">${esc(typed.get(f.id) ?? f.value)}</textarea><div class="row">${b('save', 'Save', 'pri')}${b('no', 'Remove')}${editing.has(f.id) ? b('stop', 'Cancel', 'bare') : ''}</div></div></div>`;
   if (f.state === 'no') return `<div class="r no"><div><s>${esc(f.label)} ${esc(f.value)}</s></div>${lock ? '' : b('undo', 'Put back', 'bare')}</div>`;
-  if (isTodo(f) && f.second === 'differs' && f.alt) return `<div class="r ask"><div>${name} <span class="tag bad">Two readings differ</span><p>Which one matches the photo?</p><div class="pair">${b('ok', esc(f.value))}${b('alt', esc(f.alt))}</div>${b('edit', 'Neither, I’ll type it', 'bare')}</div></div>`;
-  const own = isTodo(f) && f.own_check, tag = !isTodo(f) ? '' : f.second === 'differs' ? 'Second reading could not find this' : f.second === 'only' ? 'Seen only on second reading' : !f.sure ? 'Hard to read' : f.second === 'none' ? 'Read once only' : '';
-  return `<div class="r ${own ? 'ask' : f.state}"><div>${name}${tag ? ` <span class="tag">${tag}</span>` : ''}<br>${esc(f.value)}</div>${lock ? '' : `<div class="acts">${own ? b('ok', 'Correct', 'pri') : f.state === 'ok' ? '<span class="done" role="img" aria-label="Checked">✓</span>' : ''}${b('edit', 'Edit', 'bare')}</div>`}</div>`;
+  if (isTodo(f) && f.second === 'differs' && f.alt) return `<div class="r ask"><div>${name} <span class="tag bad">Two readings differ</span><p>Which one matches the photo?</p><div class="pair">${b('ok', esc(f.value))}${b('alt', esc(f.alt))}</div>${look(f)}${b('edit', 'Neither, I’ll type it', 'bare')}</div></div>`;
+  const own = isTodo(f) && needs(f), tag = !isTodo(f) ? '' : f.second === 'differs' ? 'Second reading could not find this' : f.second === 'only' ? 'Seen only on second reading' : !f.sure ? 'Hard to read' : f.second === 'none' ? 'Read once only' : '';
+  return `<div class="r ${own ? 'ask' : f.state}"><div>${name}${tag ? ` <span class="tag">${tag}</span>` : ''}<br>${esc(f.value)}${look(f)}</div>${lock ? '' : `<div class="acts">${own ? b('ok', 'Correct', 'pri') : f.state === 'ok' ? '<span class="done" role="img" aria-label="Checked">✓</span>' : ''}${b('edit', 'Edit', 'bare')}</div>`}</div>`;
 }
 const mix = () => c.different_patients ? '<div class="note err"><b>These pages may belong to different patients.</b> The initials, age or sex are not the same on every page.<div class="row"><button data-a="same">I checked: same patient</button></div></div>' : '';
 function check() {
@@ -190,7 +202,7 @@ function check() {
     return;
   }
   step = g.key;
-  const mine = g.facts.filter(f => isTodo(f) && (f.own_check || editing.has(f.id))).length, rest = g.facts.filter(f => isTodo(f) && !f.own_check).length, i = gs.indexOf(g);
+  const mine = g.facts.filter(f => isTodo(f) && (needs(f) || editing.has(f.id))).length, rest = g.facts.filter(f => isTodo(f) && !needs(f)).length, i = gs.indexOf(g);
   main.innerHTML = `<p class="soft" role="status">Page ${g.p.n}${g.part ? ', ' + ['', 'top', 'middle', 'bottom'][g.part] : ''}. ${left.length} part${left.length === 1 ? '' : 's'} left${pending() ? ', more being read' : ''}</p><progress max="${gs.length}" value="${gs.length - left.length}" aria-label="Parts checked"></progress>${mix()}
   <div class="shot">${shot(g.p, g.part)}</div>
   ${g.facts.map(row).join('')}
@@ -203,7 +215,7 @@ const setFact = (id, state, value) => act(async () => {
   typed.delete(id); editing.delete(id); redraw();
 });
 const match = () => act(async () => {
-  const rest = groups().find(g => g.key === step).facts.filter(f => isTodo(f) && !f.own_check);
+  const rest = groups().find(g => g.key === step).facts.filter(f => isTodo(f) && !needs(f));
   if (rest.length) c = await api('POST', `/cases/${c.id}/confirm`, {facts: rest.map(f => ({id: f.id, ver: f.ver}))});
   step = null;
   if (!c.facts.some(isTodo) && !pending()) view = 'summary';
@@ -228,7 +240,7 @@ async function saveTyped() { for (const t of main.querySelectorAll('[data-t]')) 
 const addBox = k => ask(`<h3>Add to the case</h3><label>Section<select id="aS">${Object.entries(SECTIONS).map(([v, t]) => `<option value="${v}" ${v === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>What the sheet says, one item per line<textarea id="aV" rows="3" required></textarea></label><label>Date, if written<input id="aD" maxlength="40"></label><div class="row"><button class="pri">Add</button>${NO}</div>`, async () => { await addLines($('#aS').value, $('#aV').value, $('#aD').value); redraw(); });
 
 /* ---- summary */
-const fields = o => Object.entries(o).map(([k, t]) => `<label>${t}<input data-id="${k}" value="${esc(c.identity[k])}" autocomplete="off" maxlength="${k === 'dod' ? 40 : /ipno|uhid|ward|emergency/.test(k) ? 80 : k === 'dept' ? 120 : 200}"></label>`).join('');
+const fields = o => Object.entries(o).map(([k, t]) => `<label>${t}<input data-id="${k}" value="${esc(c.identity[k])}" autocomplete="off" maxlength="${k === 'dod' ? 40 : /ipno|uhid|ward|emergency/.test(k) ? 80 : k === 'dept' ? 120 : 200}">${k !== 'dod' ? '' : c.identity.dod ? '</span></span>' : '</span><button type="button" data-a="today">Today</button></span>'}</label>`).join('').replaceAll('<input data-id="dod"', '<span class="with"><span class="grow"><input data-id="dod"');
 const runs = r => r.map(([t, w]) => w === 2 ? `<b><u>${esc(t)}</u></b>` : w ? `<b>${esc(t)}</b>` : esc(t)).join('');
 function paper(b) {
   if (b.title) return `<p class="mid"><b><u>${esc(b.title)}</u></b></p>`;
@@ -241,11 +253,13 @@ function paper(b) {
 function summary() {
   const edit = c.status === 'open', s = c.summary, a = c.accuracy, right = a.checked - a.corrected - a.removed, left = c.facts.filter(isTodo).length, kept = [...main.querySelectorAll('details[open]')].map(d => d.id);
   const other = c.blockers.filter(b => !b.includes(': not found.') && !b.includes('not checked yet') && !b.startsWith('No case sheet')), stop = c.blockers.length > 0;
-  main.innerHTML = `${c.approval ? `<p class="note">${me.device ? 'Signed off' : 'Approved'} by ${esc(c.approval.name)} on ${esc(c.approval.at)}</p>` : c.status === 'submitted' ? `<p class="note">${c.can_approve ? 'Waiting for your approval. Compare it with the case sheet first.' : 'Sent to ' + esc(c.consultants.find(u => u.id === c.consultant)?.name || 'the consultant') + ' for approval.'}</p>` : ''}
+  main.innerHTML = `${c.approval ? `<div class="yay"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="31" fill="#8ff0c5"/><path d="M18 33l10 10 19-21" fill="none" stroke="#15163a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg><div><h1>All done</h1><p>${me.device ? 'Signed off' : 'Approved'} by ${esc(c.approval.name)} on ${esc(c.approval.at)}</p></div></div>` : c.status === 'submitted' ? `<p class="note">${c.can_approve ? 'Waiting for your approval. Compare it with the case sheet first.' : 'Sent to ' + esc(c.consultants.find(u => u.id === c.consultant)?.name || 'the consultant') + ' for approval.'}</p>` : ''}
   ${c.note ? `<div class="note"><b>To change:</b> ${esc(c.note)}</div>` : ''}
   ${edit && (left || !c.facts.length) ? `<div class="note err">${left ? `${left} fact${left > 1 ? 's' : ''} still to check.` : 'No facts yet.'}<div class="row"><button data-a="go" data-k="${left || !me.reader ? 'check' : 'photos'}">${left ? 'Continue checking' : me.reader ? 'Add photos' : 'Type the facts'}</button></div></div>` : ''}
   ${edit && other.length ? `<div class="note err"><ul>${other.map(b => `<li>${esc(b)}</li>`).join('')}</ul><div class="row">${c.pages.some(p => p.status !== 'done') && me.reader ? '<button data-a="go" data-k="photos">Go to photos</button>' : '<button data-a="go" data-k="check">Open the facts</button>'}</div></div>` : ''}
   ${edit && c.facts.length && !left && c.missing.length ? `<div class="note"><b>Not found in the case sheet</b><div class="row">${c.missing.map(k => `<button data-a="more" data-k="${k}">Add ${SECTIONS[k].toLowerCase()}</button>`).join('')}</div><div class="row"><button class="pri" data-a="none">None of these are in the sheet</button></div></div>` : ''}
+  ${notes.length ? `<div class="note"><h3>Worth a second look</h3><ul>${notes.map(n => { const f = c.facts.find(f => f.id === n.ids[0]); return `<li>${f ? `<b>${esc(f.label || f.value)}:</b> ` : ''}${esc(n.text)}</li>`; }).join('')}</ul><p class="soft gap">Automatic checks. They can be wrong, and they don’t catch everything.</p>${edit ? '<div class="row"><button data-a="go" data-k="check">Open the facts</button></div>' : ''}</div>` : ''}
+  ${edit && !left && c.usual?.length ? `<div class="note plain"><h3>Your usual lines</h3><p class="soft">Tap one only if it applies to this patient.</p><div class="chips">${c.usual.map((u, i) => `<button data-a="usual" data-i="${i}">${esc(u.value)}</button>`).join('')}</div></div>` : ''}
   ${edit ? `<div class="form two">${fields(PATIENT)}</div><details id="d-team" ${c.identity.dept ? '' : 'open'}><summary>Department and doctors${c.identity.dept ? ': ' + esc(c.identity.dept) : ''}</summary><p class="soft">Filled in again for you on the next case.</p><div class="form two">${fields(TEAM)}</div></details>` : ''}
   <div class="paper">${s.blocks.map(paper).join('')}</div>
   ${edit ? `<details id="d-course"><summary>Write the hospital course as a paragraph</summary><p class="soft">Left empty, the summary lists the course notes by date.</p><textarea id="course" class="gap" rows="6" maxlength="6000" aria-label="Hospital course">${esc(c.course)}</textarea>${me.reader ? '<div class="row"><button data-a="write">Write it from confirmed facts</button></div>' : ''}</details>` : ''}
@@ -291,6 +305,8 @@ const DO = {
   drop: d => ask(`<h3>Remove this page?</h3><p>Its photo and every fact read from it will be deleted.</p><div class="row"><button class="pri">Remove</button>${NO}</div>`, async () => { await api('DELETE', '/pages/' + d.i); await refresh(); }),
   ok: d => setFact(d.i, 'ok'), alt: d => setFact(d.i, 'ok', c.facts.find(f => f.id === d.i).alt), no: d => setFact(d.i, 'no'), undo: d => setFact(d.i, 'todo'),
   save: d => setFact(d.i, 'ok', $(`[data-v="${d.i}"]`).value), edit: d => { editing.add(d.i); redraw(); $(`[data-v="${d.i}"]`).focus(); }, stop: d => { typed.delete(d.i); editing.delete(d.i); redraw(); },
+  usual: d => act(async () => { const u = c.usual[d.i]; c = await api('POST', `/cases/${c.id}/facts`, {section: u.section, label: '', value: u.value, date: ''}); redraw(); }),
+  today: () => { const d = new Date(), i = $('[data-id=dod]'); i.value = [d.getDate(), d.getMonth() + 1, d.getFullYear() % 100].map(n => String(n).padStart(2, '0')).join('/'); i.onchange(); },
   match, step: d => { step = d.k; editing.clear(); draw(); scrollTo(0, 0); }, more: d => addBox(d.k),
   same: () => act(async () => { c = await api('PATCH', '/cases/' + c.id, {same_patient: true}); draw(); }),
   none: () => act(async () => { c = await api('PATCH', '/cases/' + c.id, {none: [...c.none, ...c.missing]}); redraw(); }),

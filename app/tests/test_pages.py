@@ -47,3 +47,30 @@ const d = JSON.parse(readFileSync(0)); console.log(JSON.stringify({agree: d.pair
                                clinical.blockers([], [], "", [], False)]
     assert got["build"] == [clinical.build({"name": "A", "dept": "obg", "guardian": "B", "chief": "C", "consultant": "D", "pgs": "E", "emergency": "1", "explained_by": "F", "ward": "104"}, FACTS, "", "H"), clinical.build({"name": "A"}, FACTS, "One\n\nTwo", "H")]
     assert got["stray"] == clinical.stray_numbers(course, FACTS)
+
+
+HINTS = [       # facts as (section, label, value, date), and a word expected in the hint, or None for silence
+    ([("treatment", "", "TAB PANTOP 400 MG 1-0-1", "")], "more than the usual"), ([("treatment", "", "TAB PANTOP 40 MG 1-0-1", "")], None),
+    ([("treatment", "", "Inj Ceftriaxone 7 g IV BD", "")], "ceftriaxone"), ([("treatment", "", "Inj Monocef 1 g IV", "")], None), ([("dcmeds", "", "Tab Taxim-O 200 mg BD", "")], None),
+    ([("dcmeds", "", "Tab Thyroxine 25 mg OD", "")], "levothyroxine"), ([("dcmeds", "", "Tab Thyroxine 25 mcg OD", "")], None), ([("dcmeds", "", "Tab Digoxin 0.25 mg OD", "")], None),
+    ([("dcmeds", "", "Tab Dolo 650 mg SOS", "")], None), ([("dcmeds", "", "Tab Augmentin 625 mg BD", "")], None), ([("treatment", "", "Inj Paracetamol 15 mg/kg", "")], None),
+    ([("dcmeds", "", "Tab Methotrexate 7.5 mg OD", "")], "once a week"), ([("dcmeds", "", "Tab Methotrexate 7.5 mg once a week", "")], None),
+    ([("allergy", "", "Allergic to penicillin", ""), ("treatment", "", "Inj Augmentin 1.2 g IV BD", "")], "belongs to that group"), ([("allergy", "", "NKDA, no penicillin allergy", ""), ("treatment", "", "Inj Augmentin 1.2 g IV BD", "")], None),
+    ([("dcmeds", "", "Tab Pantop 40 mg OD", ""), ("dcmeds", "", "Tab Pantocid 40 mg BD", "")], "2 times"), ([("past", "", "T2DM on Metformin 500 mg BD", ""), ("dcmeds", "", "Tab Cefixime 200 mg", "")], "Was it stopped"),
+    ([("past", "", "T2DM on Metformin 500 mg BD", ""), ("dcmeds", "", "Tab Glycomet 500 mg", "")], None), ([("investigations", "Hb", "118", "")], "very unlikely"), ([("investigations", "Hb", "11.8", "")], None),
+    ([("investigations", "Hb", "12.8", "12/11/25"), ("investigations", "PCV", "37.1", "12/11/25")], None), ([("investigations", "Hb", "7.8", "12/11/25"), ("investigations", "PCV", "37.1", "12/11/25")], "fit together"),
+    ([("investigations", "RBS", "1,20", "")], None), ([("exam", "BP", "110/80 mmHg", "")], None), ([("exam", "BP", "80/110", "")], "blood pressure"),
+    ([("stay", "Admitted", "12/11/2025", ""), ("stay", "Discharged", "02/11/2025", "")], "before the admission"), ([("stay", "DOA", "12/11/25", ""), ("stay", "DOD", "22/11/25", ""), ("procedures", "Operation", "LSCS", "13/11/25")], None),
+    ([("stay", "DOA", "12/11/25", ""), ("procedures", "Operation", "LSCS", "13/01/25")], "outside the hospital stay"),
+    ([("menstrual", "LMP", "06/02/2025", ""), ("menstrual", "EDD", "13/11/2025", "")], None), ([("menstrual", "LMP", "06/02/2025", ""), ("menstrual", "EDD", "13/01/2025", "")], "40 weeks")]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+def test_second_look(tmp_path):
+    (tmp_path / "package.json").write_text('{"type":"module"}')
+    shutil.copy(ROOT / "web/hints.js", tmp_path)
+    (tmp_path / "t.js").write_text("""import {hints} from './hints.js'; import {readFileSync} from 'fs';
+console.log(JSON.stringify(JSON.parse(readFileSync(0)).map(fs => hints({pages: [], identity: {}, facts: fs.map(([section, label, value, date], id) => ({id, section, label, value, date, state: 'todo'}))}).map(h => h.text))));""")
+    got = json.loads(subprocess.run(["node", "t.js"], cwd=tmp_path, check=True, capture_output=True, text=True, input=json.dumps([h[0] for h in HINTS])).stdout)
+    for (facts, expected), said in zip(HINTS, got):
+        assert (not said) if expected is None else (len(said) == 1 and expected in said[0]), (facts, said)

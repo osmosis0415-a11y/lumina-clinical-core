@@ -41,14 +41,14 @@ between("async function api(method, path, body) {", "/* runs one action", """asy
   }
 }
 /* photos are decrypted one at a time, as they appear */
-new MutationObserver(() => { for (const i of document.querySelectorAll('img[data-pic]')) { const p = i.dataset.pic; delete i.dataset.pic; picture(p, +i.dataset.part || 0).then(u => { if (u) i.src = u; }).catch(() => {}); } }).observe(document.body, {childList: true, subtree: true});
+new MutationObserver(() => { for (const i of document.querySelectorAll('img[data-pic]')) { const p = i.dataset.pic, alt = i.alt; delete i.dataset.pic; i.alt = ''; picture(p, +i.dataset.part || 0).then(u => { if (u) { i.src = u; i.alt = alt; } }).catch(() => {}); } }).observe(document.body, {childList: true, subtree: true});
 """)
 between("/* ---- first-time setup */", "function header(title, back) {", """/* ---- opening the app */
 async function signIn() {
   const {account, bio} = await call('GET', '/state');
-  main.innerHTML = account ? `<h1>Lumina Clinical</h1>${bio ? '<div class="pick gap"><button class="pri" data-a="biologin">Open with fingerprint or face</button></div>' : ''}
+  main.innerHTML = account ? `<div class="hero top"><div class="hi"><div><h1>Welcome back</h1><p class="soft gap">Your cases are locked on this device.</p></div>${ART}</div>${bio ? '<div class="pick"><button class="pri" data-a="biologin">Open with fingerprint or face</button></div>' : ''}</div>
   <form id="f"><input class="file" autocomplete="username" value="lumina" tabindex="-1" aria-hidden="true"><label>Password<input id="p" type="password" autocomplete="current-password" required></label><button class="${bio ? '' : 'pri'}">Open</button></form><div id="inst">${installBox()}</div><p class="gap"><button class="bare" data-a="forgot">Forgot your password?</button></p>`
-  : `<h1>Lumina Clinical</h1><p class="gap">Turn case sheet photos into a checked discharge summary. Everything is kept on this device only, locked with your password.</p>
+  : `<div class="hero top"><div class="hi"><div><h1>Case sheet in. Summary out.</h1></div>${ART}</div><p>Photograph the case sheet, check the facts, download the discharge summary. Everything stays on this device, locked with your password.</p></div>
   <form id="f"><label>Your name, as it should appear on summaries<input id="sn" autocomplete="name" maxlength="200" required></label><label>Hospital<input id="sh" maxlength="200" required></label><input class="file" autocomplete="username" value="lumina" tabindex="-1" aria-hidden="true"><label>New password, at least 12 characters<input id="sp" type="password" autocomplete="new-password" minlength="12" required></label><p class="note">Nobody can reset this password. If you forget it, the cases on this device are lost. Cases you haven’t touched for 30 days are deleted.</p><button class="pri">Create account</button></form><div id="inst">${installBox()}</div>
   <h2>Moving from another device?</h2><form id="r"><label>Backup file<input id="rf" type="file" accept=".json,application/json" required></label><label>Its password<input id="rp" type="password" autocomplete="off" required></label><button>Restore backup</button></form>`;
   $('#f').onsubmit = e => { e.preventDefault(); act(async () => { me = account ? await api('POST', '/login', {password: $('#p').value}) : await api('POST', '/create', {name: $('#sn').value, hospital: $('#sh').value, password: $('#sp').value}); await home(); }, $('#f button')); };
@@ -75,7 +75,7 @@ swap("""'<span></span>' : '<button class="bare" data-a="out">Sign out</button>'"
 swap("const m = $('#msg');", "const m = $('#msg'); m.className = '';")
 swap("  if (me.must_change) return newPassword();\n  if (me.role === 'admin') return admin();\n", "")
 swap("""${me.cleared ? '' : '<p class="trial">Not""", """${me.free ? '<p class="trial">Free AI reader: practice sheets only, no real patients</p>' : me.cleared ? '' : '<p class="trial">Not""")
-swap("x.status === 'approved' ? 'Approved' :", "x.status === 'approved' ? 'Signed off' :")
+swap('<span class="tag fine">Approved</span>', '<span class="tag fine">Signed off</span>')
 swap("const next = await api('GET', '/cases/' + id);", "const next = await api('GET', '/cases/' + id, {quiet: true});")
 swap('src="/api/pages/${p.id}/image?part=${part}"', 'data-pic="${p.id}" data-part="${part}"')
 between("/* ---- administration */", "/* ---- buttons */", """async function saveFile(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
@@ -106,12 +106,12 @@ dump = lambda v: json.dumps(v, ensure_ascii=False)
         "SECTIONS": SECTIONS, "IDENTITY": IDENTITY, "USUAL": USUAL, "PANELS": PANELS, "FIRST": ai.FIRST, "SECOND": ai.SECOND, "COURSE": ai.COURSE,
         "FIRST_SCHEMA": ai.FIRST_SCHEMA, "SECOND_SCHEMA": ai.SECOND_SCHEMA}.items()))
 html = (ROOT / "web/index.html").read_text()
-csp = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' "
+csp = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' "
        "https://api.anthropic.com https://generativelanguage.googleapis.com; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'")
 html = re.sub(r'(href|src)="/', r'\1="./', html).replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="{csp}">\n<meta name="referrer" content="no-referrer">\n<meta name="description" content="Turn case sheet photos into a checked discharge summary, on your own device.">')
 html = html.replace('<script type="module"', '<script src="./jszip.min.js"></script>\n<script type="module"')
 (out / "index.html").write_text(html)
-for name in ("app.css", "icon-192.png", "icon-512.png"):
+for name in ("app.css", "hints.js", "baloo2.woff2", "figtree.woff2", "FONTS-LICENSE.txt", "icon-192.png", "icon-512.png"):
     shutil.copy(ROOT / "web" / name, out / name)
 shutil.copy(ROOT / "pages/jszip.min.js", out / "jszip.min.js")
 man = json.loads((ROOT / "web/manifest.webmanifest").read_text())
@@ -120,9 +120,9 @@ for icon in man["icons"]:
     icon["src"] = "." + icon["src"]
 (out / "manifest.webmanifest").write_text(dump(man))
 sw = (ROOT / "web/sw.js").read_text()
-for a, b in (("lumina-shell-2", "lumina-pages-4"),
-             ("['/', '/app.css', '/app.js', '/icon-192.png', '/manifest.webmanifest']",
-              "['', 'app.css', 'app.js', 'local.js', 'reader.js', 'jszip.min.js', 'icon-192.png', 'manifest.webmanifest'].map(f => new URL(f, self.registration.scope).pathname)"),
+for a, b in (("lumina-shell-3", "lumina-pages-5"),
+             ("['/', '/app.css', '/app.js', '/hints.js', '/baloo2.woff2', '/figtree.woff2', '/icon-192.png', '/manifest.webmanifest']",
+              "['', 'app.css', 'app.js', 'hints.js', 'baloo2.woff2', 'figtree.woff2', 'local.js', 'reader.js', 'jszip.min.js', 'icon-192.png', 'manifest.webmanifest'].map(f => new URL(f, self.registration.scope).pathname)"),
              ("Nothing from /api is ever stored.", "Clinical data is never stored here."),
              ("k.filter(x => x !== CACHE)", "k.filter(x => x.startsWith('lumina-') && x !== CACHE)")):
     assert sw.count(a) == 1, a

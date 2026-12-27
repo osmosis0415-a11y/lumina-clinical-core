@@ -57,6 +57,10 @@ Open `https://your-domain`, sign in as the administrator and add residents and c
 
 `build()` in `lumina/clinical.py` decides the order and headings; `lumina/word.py` draws them. `pages/local.js` holds the same two steps for the GitHub Pages version, and `tests/test_pages.py` fails if they differ.
 
+## The second look
+
+`web/hints.js` points at likely slips: unusual doses, allergy clashes, impossible lab values, dates that don't fit, repeated or missing discharge medicines. A flagged fact must be confirmed by itself. The rules never change or block anything. **The dose list was written by an AI from general knowledge. A senior clinician or pharmacist must review it before patient use.**
+
 ## Known limits
 
 - **Accuracy on real handwriting has not been measured.**
