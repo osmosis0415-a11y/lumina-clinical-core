@@ -28,9 +28,17 @@ const OWN = new Set(['allergy', 'dcmeds']);
 const ownCheck = f => !f.sure || f.second !== 'same' || OWN.has(f.section);
 const dateKey = t => { const m = /(\d{1,2})\D+(\d{1,2})(?:\D+(\d{2,4}))?/.exec(t || ''); return m ? (+(m[3] || 0) % 100) * 1e4 + +m[2] * 100 + +m[1] : 0; };
 const key3 = f => [f.section, norm(f.label), norm(f.date), norm(f.value)].join('|');
+const BY_DATE = ['investigations', 'procedures', 'treatment', 'course'];
+const ymd = t => { const k = dateKey(t); return [Math.floor(k / 1e4), Math.floor(k / 100) % 100, k % 100]; };
+/* a date written without its year takes the year of the nearest full date in the case */
+function withYear(text, facts) {
+  let [y, m, d] = ymd(text);
+  if (m && !y) { let best = null; for (const [fy, fm] of facts.map(f => ymd(f.date)).filter(k => k[0])) for (const s of [-1, 0, 1]) { const gap = Math.abs((fy + s) * 12 + m - (fy * 12 + fm)); if (!best || gap < best[0] || (gap === best[0] && fy + s < best[1])) best = [gap, fy + s]; } y = best ? best[1] : 0; }
+  return y * 1e4 + m * 100 + d;
+}
 export function confirmed(facts, section) {
-  const seen = new Set();
-  return facts.filter(f => f.state === 'ok' && f.section === section).map((f, i) => [f, i]).sort((a, b) => dateKey(a[0].date) - dateKey(b[0].date) || a[1] - b[1]).map(x => x[0]).filter(f => !seen.has(key3(f)) && seen.add(key3(f)));
+  const seen = new Set(), undated = f => ymd(f.date)[1] ? 0 : 1, order = (a, b) => BY_DATE.includes(section) ? undated(a) - undated(b) || withYear(a.date, facts) - withYear(b.date, facts) : 0;
+  return facts.filter(f => f.state === 'ok' && f.section === section).map((f, i) => [f, i]).sort((a, b) => order(a[0], b[0]) || a[1] - b[1]).map(x => x[0]).filter(f => !seen.has(key3(f)) && seen.add(key3(f)));
 }
 const differ = pages => ['initials', 'age', 'sex'].some(k => new Set(pages.map(p => String(p.patient?.[k] || '').toUpperCase().replace(/[^A-Z0-9]/g, '')).filter(Boolean)).size > 1);
 export function stray(course, facts) {
@@ -57,10 +65,16 @@ function line(f) {
   return PLAIN.includes(f.section) || said || !l || norm(v).includes(norm(l)) ? v : `${l}: ${v}`;
 }
 const dated = f => (f.date && f.section !== 'dcmeds' ? `${f.date}: ` : '') + line(f);
-function testOf(label) {
-  const key = label.toLowerCase().replace(/[^a-z0-9:+-]/g, '');
-  for (const [p, [, cols]] of PANELS.entries()) for (const [c, [, names]] of cols.entries()) if (names.includes(key)) return [p, c];
-  return null;
+function testOf(label, value) {
+  const again = /^(repeat|rpt)\b[\s:.-]*/i.exec(label.trim()), key = label.trim().slice(again ? again[0].length : 0).toLowerCase().replace(/[^a-z0-9:+-]/g, '');
+  if (key === 'ct' && !/\d\s*(min|sec|m\b|s\b|'|")/.test(value.toLowerCase())) return [null, false];      // a CT scan, not a clotting time
+  for (const [p, [, cols]] of PANELS.entries()) for (const [c, [, names]] of cols.entries()) if (names.includes(key)) return [[p, c], !!again];
+  return [null, false];
+}
+/* one row for one day however its date is written; a repeat test gets its own row */
+function dayOf(f, again) {
+  const plain = /^\d{1,2}\D\d{1,2}(\D\d{2,4})?$/.test(f.date.trim()), date = plain ? f.date.trim().replace(/\D/g, '/') : f.date.trim();
+  return [`${plain ? dateKey(date) : date}|${again ? 1 : 0}`, again ? (date ? `${date} (repeat)` : 'Repeat, no date') : date || 'No date'];
 }
 /* heading and cell texts for one test; units move into the heading only when that is certain */
 function column(title, units, values) {
@@ -87,21 +101,25 @@ function vitalUnit(f) {
 }
 /* blood group, then one dated table for each panel, then every other result on its own line */
 function results(rows) {
-  const out = [], rest = [], grids = {};
+  const out = [], rest = [], grids = {}, names = new Map();
   for (const f of rows) {
-    const at = testOf(f.label);
+    const [at, again] = testOf(f.label, f.value);
     if (/\bblood (group|grouping)\b/.test(norm(f.label))) out.push({line: [[`BLOOD GROUP: ${f.value}`, 1]]});
-    else if (at) { const days = grids[at[0]] ??= new Map(), d = f.date || 'No date'; if (!days.has(d)) days.set(d, {}); (days.get(d)[at[1]] ??= []).push(f.value); }
+    else if (at) { const days = grids[at[0]] ??= new Map(), [d, name] = dayOf(f, again); if (!names.has(d)) names.set(d, name); if (!days.has(d)) days.set(d, {}); const cell = days.get(d)[at[1]] ??= []; if (!cell.includes(f.value)) cell.push(f.value); }
     else rest.push({line: [[(f.date ? `${f.date} ` : '') + line(f), 1]]});
   }
   for (const p of Object.keys(grids).map(Number).sort((a, b) => a - b)) {
-    const days = [...grids[p].values()], [title, cols] = PANELS[p], used = [...new Set(days.flatMap(r => Object.keys(r).map(Number)))].sort((a, b) => a - b);
+    const order = [...new Set([...grids[p].keys()].flatMap(k => [k.slice(0, -1) + '0', k.slice(0, -1) + '1']).filter(k => grids[p].has(k)))], days = order.map(k => grids[p].get(k)), [title, cols] = PANELS[p], used = [...new Set(days.flatMap(r => Object.keys(r).map(Number)))].sort((a, b) => a - b);
     const columns = used.map(c => { const [head, texts] = column(cols[c][0], cols[c][2], days.flatMap(r => r[c] || [])); let i = 0; return [head, ...days.map(r => (r[c] || []).map(() => texts[i++]).join(' / '))]; });
     if (title) out.push({gap: 1}, {line: [[title, 1]]});
-    out.push({table: ['DATE', ...grids[p].keys()].map((d, i) => [d, ...columns.map(c => c[i])])});
+    out.push({table: ['DATE', ...order.map(k => names.get(k))].map((d, i) => [d, ...columns.map(c => c[i])])});
   }
   return [...out, ...(Object.keys(grids).length ? [{gap: 1}] : []), ...rest];
 }
+const VITALS = ['temp|temperature', 'pulse|pr|hr', 'bp', 'rr', 'spo2', 'grbs'];
+const SYSTEMS = ['pallor|icterus|cyanosis|clubbing|lymph[a-z]*|(o)?edema|built|gcs', 'breast|spine|thyroid', 'cvs|heart', 'rs|chest|lungs', 'cns', 'pa|per abdomen|abdomen|p a', 'auscultation|fhr|fhs|ctg|admission ctg|nst', 'ps|per speculum|p s',
+  'pv|per vaginal|per vaginum|p v|pelvic', 'pr|per rectal|p r', 'le|local|l e|wound'];
+const ranked = (list, groups) => { const r = f => { const i = groups.findIndex(g => new RegExp(`^(${g})\\b`).test(norm(f.label))); return i < 0 ? groups.length : i; }; return list.map((f, i) => [f, r(f), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]); };
 export function build(identity, facts, course, hospital) {
   const who = Object.fromEntries(Object.keys(IDENTITY).map(k => [k, String(identity[k] || '').trim()])), stay = confirmed(facts, 'stay'), out = [];
   const take = re => { const i = stay.findIndex(f => re.test(norm(f.label))); return i < 0 ? '' : stay.splice(i, 1)[0].value; };
@@ -115,11 +133,11 @@ export function build(identity, facts, course, hospital) {
   for (const [k, t] of [['chief', 'ADMITTING UNIT CHIEF'], ['consultant', 'ADMITTING CONSULTANT']]) if (who[k]) out.push({line: [[`${t}: ${who[k]}`, 1]]});
   for (const f of stay) out.push({line: [[line(f), 0]]});
   for (const [t, k, b] of [['ADMITTING DIAGNOSIS', 'admdx', 1], ['FINAL DIAGNOSIS', 'diagnosis', 1], ['Chief complaints', 'complaints', 0], ['OBSTETRIC HISTORY', 'obstetric', 0], ['MENSTRUAL HISTORY', 'menstrual', 0], ['PAST HISTORY', 'past', 0], ['FAMILY HISTORY', 'family', 0], ['ALLERGIES', 'allergy', 1]]) section(t, items(k), b);
-  const exam = confirmed(facts, 'exam'), vital = exam.filter(f => /^(pulse|pr|hr|bp|temp|temperature|rr|spo2|grbs)\b/.test(norm(f.label))), general = exam.filter(f => !vital.includes(f) && /^(general|ge|gc|)$|general/.test(norm(f.label)));
+  const exam = confirmed(facts, 'exam'), vital = ranked(exam.filter(f => /^(pulse|pr|hr|bp|temp|temperature|rr|spo2|grbs)\b/.test(norm(f.label))), VITALS), general = exam.filter(f => !vital.includes(f) && /^(general|ge|gc|)$|general/.test(norm(f.label)));
   if (exam.length) {
     out.push({line: [['ON EXAMINATION: ', 1], [general.map(f => f.value).join(' '), 0]]});
     if (vital.length) out.push({line: [[vital.map(f => dated(vitalUnit(f))).join('   '), 1]]});
-    for (const f of exam) if (!vital.includes(f) && !general.includes(f)) out.push({line: [[`${f.label}: `, 1], [(f.date ? `${f.date}: ` : '') + f.value, 0]]});
+    for (const f of ranked(exam.filter(f => !vital.includes(f) && !general.includes(f)), SYSTEMS)) out.push({line: [[`${f.label}: `, 1], [(f.date ? `${f.date}: ` : '') + f.value, 0]]});
   }
   const tests = confirmed(facts, 'investigations');
   if (tests.length) out.push({line: [['INVESTIGATIONS:', 2]]}, ...results(tests));
@@ -313,14 +331,14 @@ async function readAll(c) {
 /* ---- Word */
 const x = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 /* the same layout as lumina/word.py; runs are [text, weight]: 0 plain, 1 bold, 2 bold and underlined */
-const wp = (runs, align = 'both') => `<w:p><w:pPr><w:jc w:val="${align}"/></w:pPr>${runs.map(([t, w]) => `<w:r>${w ? `<w:rPr><w:b/>${w === 2 ? '<w:u w:val="single"/>' : ''}</w:rPr>` : ''}<w:t xml:space="preserve">${x(t)}</w:t></w:r>`).join('')}</w:p>`;
+const wp = (runs, align = 'both', keep = '') => `<w:p><w:pPr>${keep && '<w:keepNext/>'}<w:jc w:val="${align}"/></w:pPr>${runs.map(([t, w]) => `<w:r>${w ? `<w:rPr><w:b/>${w === 2 ? '<w:u w:val="single"/>' : ''}</w:rPr>` : ''}<w:t xml:space="preserve">${x(t)}</w:t></w:r>`).join('')}</w:p>`;
 const cell = (w, inner, extra = '') => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${extra}</w:tcPr>${inner}</w:tc>`;
 const wt = (widths, rows) => `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b)}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(k => `<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.map(r => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r}</w:tr>`).join('')}</w:tbl>`;
 const strong = t => wp([[t, 1]], 'left');
-function block(b) {
+function block(b, i, all) {
   if (b.title) return wp([[b.title, 2]], 'center');
   if (b.gap) return wp([]);
-  if (b.line) return wp(b.line);
+  if (b.line) return wp(b.line, 'both', all[i + 1]?.table ? 'keep' : '');      // a heading stays with its table
   if (b.table) { const n = b.table[0].length, w = Math.floor(Math.min(10780 / n, 1814)); return wt(Array(n).fill(w), b.table.map(r => r.map(t => cell(w, strong(t))).join(''))); }
   const [l, m, r, g] = b.id, W = [2851, 3460, 3154];
   return wt(W, [...l.map((t, i) => cell(W[0], strong(t)) + cell(W[1], i ? wp([]) : m.map(strong).join(''), i ? '<w:vMerge/>' : '<w:vMerge w:val="restart"/>') + cell(W[2], strong(r[i]))), ...(g ? [cell(9465, strong(g), '<w:gridSpan w:val="3"/>')] : [])]);
