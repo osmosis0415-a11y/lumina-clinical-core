@@ -1,9 +1,8 @@
 /* Everything the server does, done on this device instead. Records are encrypted with the owner's password. */
-import {FIRST, SECOND, COURSE, FIRST_SCHEMA, SECOND_SCHEMA, SECTIONS} from './reader.js';
+import {FIRST, SECOND, COURSE, FIRST_SCHEMA, SECOND_SCHEMA, SECTIONS, IDENTITY, USUAL, PANELS} from './reader.js';
 
-const CRITICAL = new Set(['allergy', 'diagnosis', 'investigations', 'treatment', 'dcmeds', 'procedures']);
+const CRITICAL = new Set(['allergy', 'admdx', 'diagnosis', 'investigations', 'treatment', 'dcmeds', 'procedures']);
 const ESSENTIAL = ['allergy', 'diagnosis', 'condition', 'dcmeds', 'advice', 'followup'];
-const IDENTITY = {name: 'Patient name', ipno: 'IP number', dept: 'Department', consultant: 'Consultant'};
 const MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6'], KEEP_DAYS = 30, IDLE_MINUTES = 30, MAX_PAGES = 60;
 const stop = (status, message) => { throw Object.assign(Error(message), {status}); };
 const id = () => crypto.randomUUID().replaceAll('-', '');
@@ -25,7 +24,8 @@ export function agree(section, label, first, second) {
   if (CRITICAL.has(section)) return a.length === b.length && a.every((x, i) => x === b[i] || (Math.min(x.length, b[i].length) > 4 && similar(x, b[i]) >= .85));
   return similar(a.join(' ').slice(0, 600), b.join(' ').slice(0, 600)) >= .6;
 }
-const ownCheck = f => !f.sure || f.second !== 'same' || CRITICAL.has(f.section) || /\d/.test(f.value);
+const OWN = new Set(['allergy', 'treatment', 'dcmeds']);
+const ownCheck = f => !f.sure || f.second !== 'same' || OWN.has(f.section);
 const dateKey = t => { const m = /(\d{1,2})\D+(\d{1,2})(?:\D+(\d{2,4}))?/.exec(t || ''); return m ? (+(m[3] || 0) % 100) * 1e4 + +m[2] * 100 + +m[1] : 0; };
 const key3 = f => [f.section, norm(f.label), norm(f.date), norm(f.value)].join('|');
 export function confirmed(facts, section) {
@@ -44,26 +44,80 @@ export function blockers(facts, pages, course, none, samePatient) {
   if (left) out.push(`${left} fact${left > 1 ? 's are' : ' is'} not checked yet.`);
   if (pages.some(p => p.status !== 'done')) out.push('Some pages have not been read.');
   if (differ(pages) && !samePatient) out.push('The pages may belong to different patients.');
-  for (const f of facts) if (f.state === 'ok' && ['stay', 'investigations', 'allergy'].includes(f.section)) (groups[[f.section, norm(f.label), norm(f.date)].join('|')] ??= []).push(f);
+  for (const f of facts) if (f.state === 'ok' && norm(f.label) && ['stay', 'investigations', 'allergy'].includes(f.section)) (groups[[f.section, norm(f.label), norm(f.date)].join('|')] ??= []).push(f);
   for (const g of Object.values(groups)) if (new Set(g.map(f => norm(f.value))).size > 1) out.push(`${g[0].label || SECTIONS[g[0].section]} has different values${g[0].date ? ' on ' + g[0].date : ''}: ${g.map(f => f.value).join(' and ')}. Correct or remove one, or add the time to its label.`);
   const odd = stray(course, facts);
   if (odd.length) out.push(`The hospital course has numbers that are not in the confirmed facts: ${odd.join(', ')}.`);
   return [...out, ...missing(facts, none).map(s => `${SECTIONS[s]}: not found. Add it, or mark it as not documented.`)];
 }
+const PLAIN = ['dcmeds', 'treatment', 'advice', 'followup', 'admdx', 'diagnosis'];
 function line(f) {
   const v = f.value.trim(), l = f.label.trim();
-  return ['dcmeds', 'treatment', 'advice', 'followup', 'diagnosis'].includes(f.section) || !l || norm(v).includes(norm(l)) ? v : `${l}: ${v}`;
+  const said = ['allergy', 'condition'].includes(f.section) && /^(allerg|condition|status)/.test(norm(l));
+  return PLAIN.includes(f.section) || said || !l || norm(v).includes(norm(l)) ? v : `${l}: ${v}`;
+}
+const dated = f => (f.date && f.section !== 'dcmeds' ? `${f.date}: ` : '') + line(f);
+function testOf(label) {
+  const key = label.toLowerCase().replace(/[^a-z0-9:+-]/g, '');
+  for (const [p, [, cols]] of PANELS.entries()) for (const [c, [, names]] of cols.entries()) if (names.includes(key)) return [p, c];
+  return null;
+}
+/* blood group, then one dated table for each panel, then every other result on its own line */
+function results(rows) {
+  const out = [], rest = [], grids = {};
+  for (const f of rows) {
+    const at = testOf(f.label);
+    if (/\bblood (group|grouping)\b/.test(norm(f.label))) out.push({line: [[`BLOOD GROUP: ${f.value}`, 1]]});
+    else if (at) { const days = grids[at[0]] ??= new Map(), d = f.date || 'No date'; if (!days.has(d)) days.set(d, {}); (days.get(d)[at[1]] ??= []).push(f.value); }
+    else rest.push({line: [[(f.date ? `${f.date} ` : '') + line(f), 1]]});
+  }
+  for (const p of Object.keys(grids).map(Number).sort((a, b) => a - b)) {
+    const used = [...new Set([...grids[p].values()].flatMap(r => Object.keys(r).map(Number)))].sort((a, b) => a - b), [title, cols] = PANELS[p];
+    if (title) out.push({gap: 1}, {line: [[title, 1]]});
+    out.push({table: [['DATE', ...used.map(c => cols[c][0])], ...[...grids[p]].map(([d, r]) => [d, ...used.map(c => (r[c] || []).join(' / '))])]});
+  }
+  return [...out, ...(Object.keys(grids).length ? [{gap: 1}] : []), ...rest];
 }
 export function build(identity, facts, course, hospital) {
-  const sections = [];
-  for (const [k, title] of Object.entries(SECTIONS).slice(1)) {
-    const rows = confirmed(facts, k), numbered = k === 'dcmeds' || k === 'treatment';
-    if (k === 'investigations') { if (rows.length) sections.push({title, table: [['Test', 'Result', 'Date'], ...rows.map(f => [f.label || 'Test', f.value, f.date || 'Not written'])]}); }
-    else if (k === 'course' && course.trim()) sections.push({title, lines: course.split('\n').filter(x => x.trim())});
-    else if (rows.length) sections.push({title, lines: rows.map((f, i) => (numbered ? `${i + 1}. ` : '') + (f.date && k !== 'dcmeds' ? `${f.date}: ` : '') + line(f))});
-    else if (ESSENTIAL.includes(k)) sections.push({title, lines: ['Not documented in the case sheet']});
+  const who = Object.fromEntries(Object.keys(IDENTITY).map(k => [k, String(identity[k] || '').trim()])), stay = confirmed(facts, 'stay'), out = [];
+  const take = re => { const i = stay.findIndex(f => re.test(norm(f.label))); return i < 0 ? '' : stay.splice(i, 1)[0].value; };
+  const items = k => { const a = confirmed(facts, k).map(dated); return a.length || !ESSENTIAL.includes(k) ? a : ['Not documented in the case sheet']; };
+  const section = (title, list, bold = 0) => list.forEach((x, i) => out.push({line: i ? [[x, bold]] : [[`${title}: `, 1], [x, bold]]}));
+  const under = (title, list) => { if (list.length) out.push({gap: 1}, {line: [[`${title}:`, 1]]}, ...list.map(x => ({line: [[x, 1]]}))); };
+  if (who.dept) { const d = who.dept.toUpperCase(); out.push({title: d.includes('DEPARTMENT') ? d : `DEPARTMENT OF ${d}`}); }
+  const husband = /obg|obst|gyn/.test(who.dept.toLowerCase()) ? 'HUSBAND NAME' : 'GUARDIAN NAME';
+  out.push({id: [[`NAME: ${who.name}`, `AGE: ${take(/^age/)}`, `SEX: ${take(/^(sex|gender)/)}`], [`IP. NO: ${who.ipno}`, `UHID NO: ${who.uhid}`], [`WARD: ${who.ward}`, `DOA: ${take(/admi|^doa/)}`, `DOD: ${take(/discharge|^dod/) || who.dod}`], who.guardian ? `${husband}: ${who.guardian}` : '']});
+  out.push({title: 'DISCHARGE SUMMARY'});
+  for (const [k, t] of [['chief', 'ADMITTING UNIT CHIEF'], ['consultant', 'ADMITTING CONSULTANT']]) if (who[k]) out.push({line: [[`${t}: ${who[k]}`, 1]]});
+  for (const f of stay) out.push({line: [[line(f), 0]]});
+  for (const [t, k, b] of [['ADMITTING DIAGNOSIS', 'admdx', 1], ['FINAL DIAGNOSIS', 'diagnosis', 1], ['Chief complaints', 'complaints', 0], ['OBSTETRIC HISTORY', 'obstetric', 0], ['MENSTRUAL HISTORY', 'menstrual', 0], ['PAST HISTORY', 'past', 0], ['FAMILY HISTORY', 'family', 0], ['ALLERGIES', 'allergy', 1]]) section(t, items(k), b);
+  const exam = confirmed(facts, 'exam'), vital = exam.filter(f => /^(pulse|pr|hr|bp|temp|temperature|rr|spo2|grbs)\b/.test(norm(f.label))), general = exam.filter(f => !vital.includes(f) && /^(general|ge|gc|)$|general/.test(norm(f.label)));
+  if (exam.length) {
+    out.push({line: [['ON EXAMINATION: ', 1], [general.map(f => f.value).join(' '), 0]]});
+    if (vital.length) out.push({line: [[vital.map(dated).join('   '), 1]]});
+    for (const f of exam) if (!vital.includes(f) && !general.includes(f)) out.push({line: [[`${f.label}: `, 1], [(f.date ? `${f.date}: ` : '') + f.value, 0]]});
   }
-  return {hospital, head: [...Object.entries(IDENTITY).map(([k, t]) => [t, identity[k] || '']), ...confirmed(facts, 'stay').map(f => [f.label || 'Detail', f.value])], sections};
+  const tests = confirmed(facts, 'investigations');
+  if (tests.length) out.push({line: [['INVESTIGATIONS:', 2]]}, ...results(tests));
+  const done = confirmed(facts, 'procedures');
+  if (done.length) {
+    const why = done.filter(f => norm(f.label).includes('indication'));
+    out.push({gap: 1});
+    section('INDICATION', why.map(f => f.value), 1);
+    section('OPERATION DONE', done.filter(f => !why.includes(f)).map(f => (f.date ? `${f.date}: ` : '') + (/^(operation|procedure|surgery)/.test(norm(f.label)) ? f.value : line(f))), 1);
+  }
+  under('TREATMENT', confirmed(facts, 'treatment').map(dated));
+  const own = course.split('\n').filter(x => x.trim()), text = own.length ? own : confirmed(facts, 'course').map(dated);
+  if (text.length) { out.push({gap: 1}); section('COURSE IN THE HOSPITAL', text); }
+  out.push({gap: 1}); section('CONDITION AT DISCHARGE', items('condition'), 1);
+  const meds = confirmed(facts, 'dcmeds').map(line), advice = confirmed(facts, 'advice').map(dated);
+  under('ADVICE ON DISCHARGE', [...(meds.length ? meds : ['Medicines: not documented in the case sheet']), ...(advice.length ? advice : ['Advice: not documented in the case sheet'])]);
+  out.push({gap: 1});
+  if (who.emergency) out.push({line: [[`IN CASE OF EMERGENCY CONTACT: ${who.emergency}`, 1]]});
+  section('FOLLOW UP', items('followup'), 1);
+  out.push({gap: 1});
+  for (const [k, t] of [['pgs', 'DUTY POST GRADUATES'], ['consultant', 'SIGNATURE OF CONSULTANTS'], ['chief', 'SIGNATURE OF UNIT CHIEF'], ['explained_by', 'SUMMARY EXPLAINED BY'], ['explained_to', 'SUMMARY EXPLAINED TO']]) if (who[k] || k === 'consultant') out.push({line: [[`${t}: ${who[k]}`, 1]]});
+  return {hospital, blocks: out};
 }
 
 /* ---- encrypted storage */
@@ -83,11 +137,11 @@ const importKey = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [
 async function wrap(pw, raw) { const salt = crypto.getRandomValues(new Uint8Array(16)); return {salt, key: await seal(await fromPassword(pw, salt), raw)}; }
 async function unwrap(pw, a) { try { return await unseal(await fromPassword(pw, a.salt), a.key); } catch { return null; } }
 
-let vault = null, me = null, cases = new Map(), seen = 0, wrong = 0, abort = null;
+let hasBio = false, vault = null, me = null, cases = new Map(), seen = 0, wrong = 0, abort = null;
 const pics = new Map();
 function lock() { abort?.abort(); vault = me = null; cases = new Map(); for (const u of pics.values()) URL.revokeObjectURL(u); pics.clear(); }
 async function enter(raw) {
-  vault = await importKey(raw); me = json(await unseal(vault, await get('me'))); seen = Date.now(); wrong = 0; abort = new AbortController();
+  vault = await importKey(raw); me = json(await unseal(vault, await get('me'))); hasBio = !!(await get('bio')); seen = Date.now(); wrong = 0; abort = new AbortController();
   for (const k of await keys()) if (k.startsWith('case:')) {
     const c = json(await unseal(vault, await get(k)));
     if (c.updated < Date.now() - KEEP_DAYS * 864e5) { await erase(c); continue; }
@@ -97,8 +151,31 @@ async function enter(raw) {
   return who();
 }
 async function erase(c) { for (const p of c.pages) await del('page:' + p.id); await del('case:' + c.id); cases.delete(c.id); }
-const who = () => ({name: me.name, hospital: me.hospital, reader: !!me.api, free: isFree(), approval: me.approval || '', cleared: !isFree() && (me.approval || '').trim().length >= 10});
+const who = () => ({device: true, name: me.name, hospital: me.hospital, bio: hasBio, reader: !!me.api, free: isFree(), approval: me.approval || '', cleared: !isFree() && (me.approval || '').trim().length >= 10});
 const badPassword = pw => pw.length < 12 ? 'Use at least 12 characters.' : new Set(pw).size < 5 ? 'Use a less repetitive password.' : '';
+/* fingerprint or face: the phone's own secure key wraps the same data key. The password always still works */
+const wrapKey = async (secret, use) => crypto.subtle.deriveKey({name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('lumina unlock')}, await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveKey']), {name: 'AES-GCM', length: 256}, false, use);
+const NO_BIO = 'This device or browser cannot open Lumina with a fingerprint or face. Keep using your password.';
+async function askBio(rec) {
+  let r;
+  try { r = await navigator.credentials.get({publicKey: {challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{type: 'public-key', id: rec.id}], userVerification: 'required', extensions: {prf: {eval: {first: rec.salt}}}}}); } catch { stop(403, 'Not recognised, or cancelled. Use your password.'); }
+  return r.getClientExtensionResults().prf?.results?.first || stop(422, NO_BIO);
+}
+async function addBio(pw) {
+  const raw = await checkPassword(pw), rec = {salt: crypto.getRandomValues(new Uint8Array(32))};
+  if (!window.PublicKeyCredential) stop(422, NO_BIO);
+  let k;
+  try { k = await navigator.credentials.create({publicKey: {challenge: crypto.getRandomValues(new Uint8Array(32)), rp: {name: 'Lumina Clinical'}, user: {id: crypto.getRandomValues(new Uint8Array(16)), name: 'Lumina on this device', displayName: me.name}, pubKeyCredParams: [{type: 'public-key', alg: -7}, {type: 'public-key', alg: -257}], authenticatorSelection: {authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred'}, extensions: {prf: {}}}}); } catch { stop(422, 'Fingerprint or face unlock was cancelled or is not set up on this device.'); }
+  if (!k.getClientExtensionResults().prf?.enabled) stop(422, NO_BIO);
+  rec.id = new Uint8Array(k.rawId); rec.key = await seal(await wrapKey(await askBio(rec), ['encrypt']), raw);
+  await put('bio', rec); hasBio = true;
+}
+async function bioLogin() {
+  const rec = await get('bio'); if (!rec) stop(403, 'Use your password.');
+  let raw; const secret = await askBio(rec);
+  try { raw = await unseal(await wrapKey(secret, ['decrypt']), rec.key); } catch { stop(403, 'Use your password.'); }
+  return enter(raw);
+}
 async function checkPassword(pw) {
   if (wrong >= 5) await new Promise(r => setTimeout(r, 5000));
   const raw = await unwrap(pw, await get('account'));
@@ -205,23 +282,34 @@ async function readAll(c) {
   const q = c.pages.filter(p => p.status === 'new' || p.status === 'failed'); for (const p of q) { p.status = 'queued'; p.error = ''; }
   await touch(c);
   const next = async () => { for (let p; (p = q.shift());) if (vault && c.pages.includes(p)) await work(c, p); };
-  Promise.all([next(), next()]).catch(() => {});
+  Promise.all([next(), next(), next(), next()]).catch(() => {});
 }
 
 /* ---- Word */
 const x = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-const wp = (t, o = {}) => `<w:p><w:pPr>${o.key ? '<w:keepNext/>' : ''}${o.line ? '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/></w:pBdr>' : ''}<w:spacing w:before="${o.b || 0}" w:after="${o.a ?? 60}"/>${o.c ? '<w:jc w:val="center"/>' : ''}</w:pPr><w:r><w:rPr>${o.bold ? '<w:b/>' : ''}<w:sz w:val="${o.s || 22}"/></w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r></w:p>`;
-const wt = (rows, w, hd) => `<w:tbl><w:tblPr><w:tblW w:w="${w.reduce((a, b) => a + b)}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(k => `<w:${k} w:val="single" w:sz="4" w:space="0" w:color="808080"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${w.map(n => `<w:gridCol w:w="${n}"/>`).join('')}</w:tblGrid>${rows.map((r, i) => `<w:tr><w:trPr><w:cantSplit/>${hd && !i ? '<w:tblHeader/>' : ''}</w:trPr>${r.map((c, j) => `<w:tc><w:tcPr><w:tcW w:w="${w[j]}" w:type="dxa"/></w:tcPr>${wp(c, {a: 30, b: 30, bold: hd ? !i : !j})}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>`;
+/* the same layout as lumina/word.py; runs are [text, weight]: 0 plain, 1 bold, 2 bold and underlined */
+const wp = (runs, align = 'both') => `<w:p><w:pPr><w:jc w:val="${align}"/></w:pPr>${runs.map(([t, w]) => `<w:r>${w ? `<w:rPr><w:b/>${w === 2 ? '<w:u w:val="single"/>' : ''}</w:rPr>` : ''}<w:t xml:space="preserve">${x(t)}</w:t></w:r>`).join('')}</w:p>`;
+const cell = (w, inner, extra = '') => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${extra}</w:tcPr>${inner}</w:tc>`;
+const wt = (widths, rows) => `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b)}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(k => `<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.map(r => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r}</w:tr>`).join('')}</w:tbl>`;
+const strong = t => wp([[t, 1]], 'left');
+function block(b) {
+  if (b.title) return wp([[b.title, 2]], 'center');
+  if (b.gap) return wp([]);
+  if (b.line) return wp(b.line);
+  if (b.table) { const n = b.table[0].length, w = Math.floor(Math.min(10780 / n, 1814)); return wt(Array(n).fill(w), b.table.map(r => r.map(t => cell(w, strong(t))).join(''))); }
+  const [l, m, r, g] = b.id, W = [2851, 3460, 3154];
+  return wt(W, [...l.map((t, i) => cell(W[0], strong(t)) + cell(W[1], i ? wp([]) : m.map(strong).join(''), i ? '<w:vMerge/>' : '<w:vMerge w:val="restart"/>') + cell(W[2], strong(r[i]))), ...(g ? [cell(9465, strong(g), '<w:gridSpan w:val="3"/>')] : [])]);
+}
 async function docx(m, approval, practice) {
   const notice = [approval ? '' : 'DRAFT, not signed off', practice ? 'PRACTICE, read by a free AI service' : '', who().cleared && !practice ? '' : 'NOT CLEARED FOR PATIENT USE'].filter(Boolean).join(' | '), W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', T = 'application/vnd.openxmlformats-officedocument.wordprocessingml.', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006/';
-  const body = wp(m.hospital, {bold: 1, s: 30, c: 1}) + wp('DISCHARGE SUMMARY', {bold: 1, s: 28, c: 1, a: 160}) + wt(m.head, [3000, 6638]) + m.sections.map(s => wp(s.title, {bold: 1, s: 24, b: 220, a: 80, line: 1, key: 1}) + (s.table ? wt(s.table, [3400, 4238, 2000], 1) : s.lines.map(l => wp(l)).join(''))).join('') + (approval ? wp(`Signed off in Lumina by ${approval.name} on ${approval.at}`, {bold: 1, b: 360}) : '') + wp('Signature: ____________________     Date: ______________', {b: 280});
+  const body = wp([]).repeat(3) + m.blocks.map(block).join('') + (approval ? wp([]) + wp([[`Signed off in Lumina by ${approval.name} on ${approval.at}`, 1]]) : '');      // the first lines leave room for the letterhead
   const z = new JSZip();
-  z.file('[Content_Types].xml', `${H}<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${T}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${T}styles+xml"/><Override PartName="/word/header1.xml" ContentType="${T}header+xml"/></Types>`);
-  z.file('_rels/.rels', `${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`);
-  z.file('word/_rels/document.xml.rels', `${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${R}/header" Target="header1.xml"/></Relationships>`);
-  z.file('word/header1.xml', `${H}<w:hdr ${W}>${wp(notice, {bold: 1, c: 1})}</w:hdr>`);
-  z.file('word/styles.xml', `${H}<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`);
-  z.file('word/document.xml', `${H}<w:document ${W} xmlns:r="${R}"><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+  z.file('[Content_Types].xml', `${H}<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${T}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${T}styles+xml"/><Override PartName="/word/header1.xml" ContentType="${T}header+xml"/></Types>`, {createFolders: false});
+  z.file('_rels/.rels', `${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`, {createFolders: false});
+  z.file('word/_rels/document.xml.rels', `${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${R}/header" Target="header1.xml"/></Relationships>`, {createFolders: false});
+  z.file('word/header1.xml', `${H}<w:hdr ${W}>${wp([[notice, 1]], 'center')}</w:hdr>`, {createFolders: false});
+  z.file('word/styles.xml', `${H}<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`, {createFolders: false});
+  z.file('word/document.xml', `${H}<w:document ${W} xmlns:r="${R}"><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`, {createFolders: false});
   return z.generateAsync({type: 'blob', mimeType: T + 'document'});
 }
 
@@ -229,7 +317,7 @@ async function docx(m, approval, practice) {
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }, unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function backup() {
   const a = await get('account'), parts = [`{"lumina":1,"account":${JSON.stringify({salt: b64(a.salt), key: b64(a.key)})},"records":{`]; let n = 0;
-  for (const k of await keys()) if (k !== 'account') parts.push(`${n++ ? ',' : ''}${JSON.stringify(k)}:"${b64(await get(k))}"`);
+  for (const k of await keys()) if (k !== 'account' && k !== 'bio') parts.push(`${n++ ? ',' : ''}${JSON.stringify(k)}:"${b64(await get(k))}"`);
   return new Blob([...parts, '}}'], {type: 'application/json'});
 }
 async function restore(file, pw) {
@@ -249,11 +337,12 @@ function out(c) {
   const done = c.facts.filter(f => f.original != null && f.state !== 'todo'), fixed = done.filter(f => f.state === 'ok' && norm(f.value) !== norm(f.original));
   return structuredClone({id: c.id, status: c.status, rev: c.rev, identity: c.identity, course: c.course, none: c.none, note: c.note, approval: c.approval, facts: c.facts.map(f => ({...f, own_check: ownCheck(f)})),
     pages: c.pages.map(({id, n, status, error, small}) => ({id, n, status, error, small})), blockers: blockers(c.facts, judged(c), c.course, c.none, c.same), missing: missing(c.facts, c.none), different_patients: differ(c.pages) && !c.same,
-    summary: c.final || summary(c), accuracy: {checked: done.length, corrected: fixed.length, removed: done.filter(f => f.state === 'no').length, added: c.facts.filter(f => f.second === 'hand').length, corrected_flagged: fixed.filter(f => f.second !== 'same' || !f.sure).length}, consultants: [], consultant: null, can_approve: false, owner: true});
+    summary: c.final?.blocks ? c.final : summary(c), accuracy: {checked: done.length, corrected: fixed.length, removed: done.filter(f => f.state === 'no').length, added: c.facts.filter(f => f.second === 'hand').length, corrected_flagged: fixed.filter(f => f.second !== 'same' || !f.sure).length}, consultants: [], consultant: null, can_approve: false, owner: true});
 }
 export async function call(method, path, b) {
   const [p, query] = path.split('?'), s = p.split('/').slice(1);
-  if (p === '/state') return {account: !!(await get('account'))};
+  if (p === '/state') return {account: !!(await get('account')), bio: !!(await get('bio'))};
+  if (p === '/bio-login') return bioLogin();
   if (p === '/create') {
     if (await get('account')) stop(409, 'This device already has an account.');
     if (badPassword(b.password)) stop(422, badPassword(b.password));
@@ -278,14 +367,15 @@ export async function call(method, path, b) {
     await put('me', await seal(vault, me)); return who();
   }
   if (p === '/password') { const raw = await checkPassword(b.current); if (badPassword(b.new)) stop(422, badPassword(b.new)); await put('account', await wrap(b.new, raw)); return who(); }
+  if (p === '/bio') { if (method === 'DELETE') { await del('bio'); hasBio = false; } else await addBio(b.password); return who(); }
   if (p === '/backup') return backup();
-  if (p === '/cases' && method === 'GET') return [...cases.values()].sort((a, b) => b.updated - a.updated).map(c => ({id: c.id, name: c.identity.name, ipno: c.identity.ipno, status: c.status, facts: c.facts.length, left: c.facts.filter(f => f.state === 'todo').length}));
-  if (p === '/cases') { const c = {id: id(), status: 'open', rev: 1, identity: {name: b.name.trim(), ipno: b.ipno.trim(), dept: '', consultant: ''}, course: '', none: [], same: false, note: '', approval: null, final: null, facts: [], pages: [], history: [], updated: Date.now()}; cases.set(c.id, c); await touch(c); return {id: c.id}; }
+  if (p === '/cases' && method === 'GET') return [...cases.values()].sort((a, b) => b.updated - a.updated).map(c => ({id: c.id, name: c.identity.name, ipno: c.identity.ipno, updated: c.updated, status: c.status, facts: c.facts.length, left: c.facts.filter(f => f.state === 'todo').length}));
+  if (p === '/cases') { const usual = [...cases.values()].sort((a, b) => b.updated - a.updated)[0]?.identity, c = {id: id(), status: 'open', rev: 1, identity: {name: b.name.trim(), ipno: b.ipno.trim(), ...Object.fromEntries(USUAL.map(k => [k, usual?.[k] || '']))}, course: '', none: [], same: false, note: '', approval: null, final: null, facts: [], pages: [], history: [], updated: Date.now()}; cases.set(c.id, c); await touch(c); return {id: c.id}; }
   const c = s[0] === 'cases' ? cases.get(s[1]) : [...cases.values()].find(c => (s[0] === 'facts' ? c.facts : c.pages).some(x => x.id === s[1]));
   if (!c) stop(404, 'This case was not found.');
   if (method === 'GET' && !s[2]) return out(c);
   if (s[2] === 'word') {
-    if (c.approval) return docx(c.final, c.approval, c.practice);
+    if (c.approval) return docx(c.final?.blocks ? c.final : summary(c), c.approval, c.practice);
     const no = out(c).blockers; if (no.length) stop(422, 'Finish checking before you download. ' + no[0]);
     return docx(summary(c), null, c.practice);
   }
@@ -317,9 +407,13 @@ export async function call(method, path, b) {
     const text = await ask(models()[isFree() ? 0 : 1], COURSE + JSON.stringify(use)); return {text, stray: stray(text, c.facts)};
   }
   else if (s[2] === 'facts') { if (b.value.includes('[?]')) stop(422, 'Type what the sheet says in place of [?].'); c.facts.push({id: id(), page: null, section: b.section, label: b.label.trim(), value: b.value.trim(), date: b.date.trim(), original: null, alt: '', part: 0, sure: true, second: 'hand', state: 'ok', ver: 1}); c.none = c.none.filter(x => x !== b.section); }
-  else if (s[2] === 'confirm-easy') { const k = new URLSearchParams(query).get('section'); for (const f of c.facts) if (f.section === k && f.state === 'todo' && !ownCheck(f)) change(f, 'ok'); }
+  else if (s[2] === 'confirm') {
+    const fs = b.facts.map(r => [c.facts.find(f => f.id === r.id), r.ver]);
+    if (fs.some(([f, v]) => !f || f.ver !== v || f.state !== 'todo')) stop(409, 'Something changed. The latest version is now shown.');
+    if (fs.some(([f]) => ownCheck(f) || !f.value || f.value.includes('[?]'))) stop(422, 'Medicines, allergies and doubtful readings are checked one at a time.');
+    for (const [f] of fs) change(f, 'ok');
+  }
   else if (s[2] === 'approve') {
-    await checkPassword(b.password);
     if (c.rev !== b.rev) stop(409, 'This case changed. Check it again.');
     const no = out(c).blockers; if (!c.identity.name) no.push('The patient’s name is missing.'); if (no.length) stop(422, no.join(' '));
     c.final = summary(c); c.status = 'approved'; c.note = '';

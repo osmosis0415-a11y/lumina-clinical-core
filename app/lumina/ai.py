@@ -46,6 +46,9 @@ FIRST = f"""You are transcribing one page of a handwritten hospital case sheet f
 - Leave out crossed-out writing.
 - Medicines ordered for home at discharge are dcmeds, not treatment. Daily progress notes, including vitals in them, are course.
 - Use stay only for age, sex, admission date and discharge date.
+- Use diagnosis for the final diagnosis, or for the only one written. Use admdx only when a separate admitting or provisional diagnosis is also written.
+- For a table of results, give one item per result, with the test's short name as label and its column or row date as date.
+- For exam, label each item Pulse, BP, Temp, RR, SpO2, CVS, RS, CNS, PA, PV or General. For procedures, use the labels Indication, Operation and Findings.
 - label is a short name such as "Hb". date is the date written on the page for that item, exactly as written, or null.
 - where says where the item is without revealing its value, such as "treatment list, line 2". part is 1, 2 or 3 for the top, middle or bottom of the page.
 Sections: {", ".join(f"{k} ({v})" for k, v in SECTIONS.items())}.

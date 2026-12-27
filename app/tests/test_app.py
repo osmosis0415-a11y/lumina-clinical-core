@@ -1,4 +1,5 @@
 import io
+import json
 import threading
 
 import httpx
@@ -34,6 +35,7 @@ def test_photo_to_approved_word_file(world):
     assert d["status"] == "approved"
     doc = Document(io.BytesIO(k.get(f"/api/cases/{case}/word").content))
     words = "\n".join(p.text for p in doc.paragraphs)
+    assert doc.styles["Normal"].font.name == "Times New Roman" and doc.tables[0].cell(0, 0).text.startswith("NAME: Fictional Person")
     assert "Inj Ceftriaxone 1 g" in words and "Approved electronically by consultant a" in words
     assert "DRAFT" not in doc.sections[0].header.paragraphs[0].text
     f = d["facts"][0]                                                          # approved means locked
@@ -78,13 +80,20 @@ def test_two_people_editing_one_fact(world):
         assert db.scalar(select(FactEvent).where(FactEvent.fact_id == f["id"])).user_id == "a-resident"
 
 
-def test_group_confirm_leaves_risky_facts(world):
+def test_confirming_together_refuses_medicines_allergies_and_doubts(world):
     r = world.client("a-resident")
     case = world.read_case(r)
-    for s in clinical.SECTIONS:
-        d = r.post(f"/api/cases/{case}/confirm-easy?section={s}").json()
-    ok = {f["label"] for f in d["facts"] if f["state"] == "ok"}
-    assert {"Chest pain", "Condition"} <= ok and not ok & {"Fever", "TLC", "Ceftriaxone", "Cefixime", "Allergy", "Impression"}
+    facts = r.get(f"/api/cases/{case}").json()["facts"]
+    risky = {f["label"] for f in facts if f["own_check"]}
+    assert risky == {"Allergy", "Ceftriaxone", "Cefixime"}
+    ref = lambda fs: {"facts": [{"id": f["id"], "ver": f["ver"]} for f in fs]}
+    assert r.post(f"/api/cases/{case}/confirm", json=ref(facts)).status_code == 422
+    assert all(f["state"] == "todo" for f in r.get(f"/api/cases/{case}").json()["facts"])      # all or nothing
+    d = r.post(f"/api/cases/{case}/confirm", json=ref([f for f in facts if not f["own_check"]])).json()
+    assert {f["label"] for f in d["facts"] if f["state"] == "todo"} == risky
+    assert r.post(f"/api/cases/{case}/confirm", json=ref(facts[:1])).status_code == 409
+    c2 = world.client("a-resident2")
+    assert c2.post(f"/api/cases/{world.read_case(c2)}/confirm", json=ref(facts[:1])).status_code == 404
 
 
 def test_nothing_clinical_is_stored_in_clear(world):
@@ -294,8 +303,23 @@ def test_blocks():
 def test_a_medicine_on_two_pages_is_listed_once():
     twice = [fact("dcmeds", "Cefixime", "Tab Cefixime 200 mg BD"), fact("dcmeds", "Cefixime", "Tab. Cefixime 200 mg BD"),
              fact("dcmeds", "Cefixime", "Tab Cefixime 200 mg BD")]
-    lines = next(s for s in clinical.build({}, twice, "", "H")["sections"] if s["title"] == "Discharge medicines")["lines"]
-    assert lines == ["1. Tab Cefixime 200 mg BD", "2. Tab. Cefixime 200 mg BD"]     # different writing stays visible
+    lines = [b["line"][0][0] for b in clinical.build({}, twice, "", "H")["blocks"] if "line" in b]
+    assert [x for x in lines if "Cefixime" in x] == ["Tab Cefixime 200 mg BD", "Tab. Cefixime 200 mg BD"]     # different writing stays visible
+
+
+def test_summary_follows_the_hospital_layout():
+    facts = [fact("stay", "Age", "24 years"), fact("stay", "Date of admission", "12/11/25"), fact("investigations", "Hb", "11.9", "13/11/25"),
+             fact("investigations", "TLC", "11.9", "12/11/25"), fact("investigations", "Hb", "12.8", "12/11/25"), fact("investigations", "Creatinine", "0.5", "12/11/25"),
+             fact("investigations", "Blood group", "O positive"), fact("investigations", "HBsAg", "negative", "12/11/25"), fact("exam", "BP", "110/80"), fact("exam", "CVS", "S1 S2 heard"),
+             fact("treatment", "x", "Inj Ceftriaxone 1 g IV BD")]
+    blocks = clinical.build({"name": "A", "dept": "OBG", "guardian": "B"}, facts, "", "H")["blocks"]
+    assert blocks[0] == {"title": "DEPARTMENT OF OBG"}
+    assert blocks[1]["id"] == [["NAME: A", "AGE: 24 years", "SEX: "], ["IP. NO: ", "UHID NO: "], ["WARD: ", "DOA: 12/11/25", "DOD: "], "HUSBAND NAME: B"]
+    tables = [b["table"] for b in blocks if "table" in b]
+    assert tables == [[["DATE", "Hb", "WBC"], ["12/11/25", "12.8", "11.9"], ["13/11/25", "11.9", ""]], [["DATE", "CREATININE"], ["12/11/25", "0.5"]]]
+    words = json.dumps(blocks)
+    for f in facts:                                              # nothing confirmed may go missing from the page
+        assert f["value"] in words, f
 
 
 def test_provider_request_and_errors():

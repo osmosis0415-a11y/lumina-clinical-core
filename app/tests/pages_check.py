@@ -10,6 +10,7 @@ from docx import Document
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from browser_check_steps import check_all   # noqa: E402
 from conftest import photo   # noqa: E402
 from stub import Fake        # noqa: E402
 
@@ -91,24 +92,19 @@ with sync_playwright() as p:
     g.fill("#sh", "City Hospital")
     g.fill("#sp", PW)
     g.click("button:text-is('Create account')")
-    g.wait_for_selector("text=No cases yet")
+    g.wait_for_selector("text=Photograph each page")
 
-    def new_case(name, files):
-        g.click("text=New case")
-        g.fill("#nm", name)
-        g.click("dialog button:text-is('Start')")
-        for f in files:
-            g.set_input_files("#gal", f)
-            g.click("text=Use photo")
-
-    new_case("By Hand", [out / "in0.jpg"])                    # no key: typed by hand
-    g.click("text=Save 1 page")
-    g.wait_for_selector("text=Page 1. Saved")
-    g.click("nav >> text=Check")
-    g.fill("#aL", "Hb")
-    g.fill("#aV", "11.4")
-    g.click("button:text-is('Add fact')")
-    g.wait_for_selector("text=1 of 1 checked")
+    g.set_input_files("#cam", out / "in0.jpg")                # no key: typed by hand, straight from the photo
+    g.click("button:text-is('Type the facts')", timeout=15000)
+    g.wait_for_selector(".strip img")
+    g.screenshot(path=out / "p5.png")
+    g.fill("#t-investigations", "Hb 11.4\nPlatelet count 1,50,000\nCXR normal")
+    g.fill("#t-dcmeds", "Tab Paracetamol 500 mg SOS")
+    g.click("text=Save and go to summary")
+    g.wait_for_selector(".paper >> text=Tab Paracetamol 500 mg SOS")
+    assert "11.4" in g.inner_text(".paper table >> nth=1") and "1,50,000" in g.inner_text(".paper table >> nth=1")
+    g.click("text=None of these are in the sheet")
+    g.wait_for_selector("text=Not found in the case sheet", state="detached")
     g.click("[data-a=home]")
     g.click("text=Settings")
     g.fill("#kk", "sk-ant-" + "test" * 8)
@@ -116,37 +112,40 @@ with sync_playwright() as p:
     g.wait_for_selector("text=Connected.")
     g.screenshot(path=out / "p2.png")
     g.click("[data-a=home]")
-    new_case("Test <b>Person</b>", [out / "in0.jpg", out / "in1.jpg"])
-    g.click("text=Read 2 pages")
-    g.wait_for_selector("text=Check each fact", timeout=60000)
-    g.wait_for_timeout(600)
-    assert g.evaluate("[...document.querySelectorAll('.f img')].every(i => i.src.startsWith('blob:') && i.naturalWidth > 0)")
-    while g.locator("[data-a=alt]").count():
-        g.locator(".f:has([data-a=alt])").first.locator("[data-a=alt]").click()
-        g.locator(".f:has([data-a=alt])").first.locator("[data-a=ok]").click()
-        g.wait_for_timeout(80)
-    while g.locator("[data-a=ok]").count():
-        g.locator("[data-a=ok]").first.click()
-        g.wait_for_timeout(60)
+    g.set_input_files("#gal", [out / "in0.jpg", out / "in1.jpg"])
+    for n in (1, 2):
+        g.wait_for_selector(f"text=Photo {n} of 2: hide names")
+        g.click("dialog #ok")
+    g.click("text=Check the facts", timeout=60000)            # possible as soon as the first page is read
+    for _ in range(40):
+        if g.evaluate("[...document.querySelectorAll('.shot img')].every(i => i.src.startsWith('blob:') && i.naturalWidth > 0)"):
+            break
+        g.wait_for_timeout(100)
+    else:
+        raise AssertionError("the photo did not appear")
+    print("taps to check two pages:", check_all(g, out / "p6.png"))
     g.reload()                                               # closing the app locks it and loses nothing
     g.fill("#p", "wrong password")
     g.click("button:text-is('Open')")
     g.wait_for_selector("text=That password is wrong")
     g.fill("#p", PW)
     g.click("button:text-is('Open')")
-    g.click("text=All checked >> nth=0")
-    g.click("nav >> text=Summary")
+    g.click(".cases button >> nth=0")
+    g.wait_for_selector(".paper")
+    for k, v in {"name": "Test <b>Person</b>", "ipno": "IP 1", "uhid": "U 2", "ward": "104", "guardian": "Test Guardian", "dept": "OBG", "chief": "Dr Chief", "consultant": "Dr One / Dr Two", "pgs": "Dr Three", "emergency": "000", "explained_by": "Dr Three"}.items():
+        g.fill(f"[data-id={k}]", v)
+    g.keyboard.press("Tab")
+    g.wait_for_selector(".paper >> text=DEPARTMENT OF OBG")
+    g.click("#d-course summary")
     g.click("text=Write it from confirmed facts")
     g.click("text=I read it, use it")
     g.wait_for_selector("dialog:not([open])", state="attached")
     g.wait_for_timeout(300)
-    g.click("button:text-is('Sign off')")
-    g.fill("#ap", PW)
-    g.click("dialog button:text-is('Sign off')")
-    g.wait_for_selector("text=Signed off by Dr Test", timeout=15000)
-    g.screenshot(path=out / "p3.png")
+    g.click("text=Sign off and download Word")
     with g.expect_download() as d:
-        g.click("text=Download Word file")
+        g.click("dialog button:text-is('Sign off')")
+    g.wait_for_selector("text=Signed off by Dr Test", timeout=15000)
+    g.screenshot(path=out / "p3.png", full_page=True)
     d.value.save_as(out / "pages.docx")
     doc = Document(out / "pages.docx")
     words = "\n".join(x.text for x in doc.paragraphs)
@@ -161,6 +160,22 @@ with sync_playwright() as p:
     with g.expect_download() as d:
         g.click("text=Save a backup file")
     d.value.save_as(out / "backup.json")
+    cdp = ctx.new_cdp_session(g)                              # fingerprint unlock, with a pretend fingerprint reader
+    cdp.send("WebAuthn.enable")
+    cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {"protocol": "ctap2", "ctap2Version": "ctap2_1", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True, "isUserVerified": True, "hasPrf": True, "automaticPresenceSimulation": True}})
+    g.click("text=Turn it on")
+    g.fill("#bp", PW)
+    g.click("text=Continue")
+    g.wait_for_selector("text=Fingerprint or face unlock is on.", timeout=15000)
+    g.click("[data-a=home]")
+    g.click("text=Lock")
+    g.click("text=Open with fingerprint or face")
+    g.wait_for_selector("text=Signed off")
+    g.set_input_files("#gal", out / "in1.jpg")                # the next case starts with the same department and doctors
+    g.click("dialog #no")
+    g.wait_for_selector("h2:text-is('Cases')")
+    assert g.locator(".cases li").count() == 2                # a case with no photo is not kept
+    g.click("text=Settings")
     g.click("text=Erase everything on this device")
     g.fill("#er", "ERASE")
     g.click("dialog button:text-is('Erase')")
@@ -179,7 +194,7 @@ with sync_playwright() as p:
     g.fill("#da", "Ethics letter 12/2027")
     g.click("text=Save details")
     g.wait_for_selector("text=Saved.")
-    assert not g.locator("text=Not cleared for patient use yet").count()
+    assert not g.locator(".trial").count()
     g.fill("#kk", "AIza" + "bad" * 12)
     g.click("text=Save key")
     g.wait_for_selector("text=Google rejected the API key")
@@ -189,14 +204,11 @@ with sync_playwright() as p:
     g.wait_for_selector("text=Free AI reader: practice sheets only")
     g.screenshot(path=out / "p4.png")
     g.click("[data-a=home]")
-    new_case("Free One", [out / "in0.jpg"])
-    g.click("text=Read 1 page")
-    g.wait_for_selector("text=Check each fact", timeout=60000)
-    assert g.locator("text=Two readings differ").count() == 1
-    while g.locator("[data-a=ok]").count():
-        g.locator("[data-a=ok]").first.click()
-        g.wait_for_timeout(60)
-    g.click("nav >> text=Summary")
+    g.set_input_files("#cam", out / "in0.jpg")                # practice sheets go straight to reading
+    g.click("text=Check the facts", timeout=60000)
+    assert check_all(g) < 15
+    assert "DEPARTMENT OF OBG" in g.inner_text(".paper")
+    g.click("#d-more summary")
     with g.expect_download() as d:
         g.click("text=Download draft")
     d.value.save_as(out / "free.docx")

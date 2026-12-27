@@ -49,9 +49,13 @@ Open `https://your-domain`, sign in as the administrator and add residents and c
 ## What protects patients
 
 - The second reading never sees the first one's values. Differences in a number, unit, dose frequency, negative or drug name are flagged beside the photo.
-- Diagnoses, allergies, medicines, tests, procedures and anything with a number are confirmed one at a time.
+- Facts are confirmed beside the part of the page they came from. Medicines, allergies and any reading that is doubtful or differs are confirmed one at a time; the rest of that part can be confirmed together.
 - Nothing downloads until every fact is checked. Only the chosen consultant can approve, with their password. Any later change cancels the approval.
 - The summary is built by code from confirmed facts. AI can suggest only the hospital-course paragraph, which a person must accept.
+
+## The summary's layout
+
+`build()` in `lumina/clinical.py` decides the order and headings; `lumina/word.py` draws them. `pages/local.js` holds the same two steps for the GitHub Pages version, and `tests/test_pages.py` fails if they differ.
 
 ## Known limits
 

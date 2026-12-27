@@ -55,8 +55,17 @@ class NewPassword(BaseModel):
 class Identity(Body):
     name: str = Field("", max_length=200)
     ipno: str = Field("", max_length=80)
+    uhid: str = Field("", max_length=80)
+    ward: str = Field("", max_length=80)
+    dod: str = Field("", max_length=40)
+    guardian: str = Field("", max_length=200)
     dept: str = Field("", max_length=120)
-    consultant: str = Field("", max_length=200)
+    chief: str = Field("", max_length=200)
+    consultant: str = Field("", max_length=400)
+    pgs: str = Field("", max_length=400)
+    emergency: str = Field("", max_length=80)
+    explained_by: str = Field("", max_length=200)
+    explained_to: str = Field("", max_length=200)
 
 
 class CaseEdit(Body):
@@ -79,6 +88,15 @@ class FactEdit(Body):
     value: str | None = Field(None, max_length=600)
     label: str | None = Field(None, max_length=80)
     date: str | None = Field(None, max_length=40)
+
+
+class FactRef(Body):
+    id: str
+    ver: int
+
+
+class Together(Body):
+    facts: list[FactRef] = Field(min_length=1, max_length=300)
 
 
 class Submit(Body):
@@ -349,7 +367,11 @@ def create_app(settings=None, provider=None, sessions=None):
 
     @app.post("/api/cases")
     def add_case(body: Identity, user=Depends(clinician), db=Depends(database)):
-        case = Case(id=new_id(), inst=user.inst, owner=user.id, identity_enc=vault.seal(body.model_dump()))
+        last = db.scalar(select(Case.identity_enc).where(Case.owner == user.id).order_by(Case.updated.desc()).limit(1))
+        usual, identity = vault.open(last, {}), body.model_dump()
+        for k in clinical.USUAL:
+            identity[k] = identity[k] or usual.get(k, "")
+        case = Case(id=new_id(), inst=user.inst, owner=user.id, identity_enc=vault.seal(identity))
         db.add(case)
         db.flush()
         db.add(Member(case_id=case.id, user_id=user.id))
@@ -478,12 +500,18 @@ def create_app(settings=None, provider=None, sessions=None):
         db.flush()
         return case_out(db, case, user)
 
-    @app.post("/api/cases/{case_id}/confirm-easy")
-    def confirm_easy(case_id: str, section: str, user=Depends(clinician), db=Depends(database)):
+    @app.post("/api/cases/{case_id}/confirm")
+    def confirm_together(case_id: str, body: Together, user=Depends(clinician), db=Depends(database)):
         case = get_case(db, user, case_id, edit=True)
-        for f in db.scalars(select(Fact).where(Fact.case_id == case.id, Fact.section == section, Fact.state == "todo")):
-            if not fact_out(f)["own_check"]:
-                change(db, user, f, "ok")
+        for ref in body.facts:
+            f = db.get(Fact, ref.id, populate_existing=True)
+            if f is None or f.case_id != case.id:
+                fail(404, "This fact was not found.")
+            if f.ver != ref.ver or f.state != "todo":
+                fail(409, "Something changed. The latest version is now shown.")
+            if fact_out(f)["own_check"]:
+                fail(422, "Medicines, allergies and doubtful readings are checked one at a time.")
+            change(db, user, f, "ok")
         touch(case)
         db.flush()
         return case_out(db, case, user)
