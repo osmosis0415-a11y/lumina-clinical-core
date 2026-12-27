@@ -129,7 +129,7 @@ function photos() {
   <p id="prog" class="gap" role="status">${n ? `Reading ${n} page${n > 1 ? 's' : ''}. ${me.device ? 'Keep the app open. ' : ''}${left ? 'You can start checking now.' : ''}` : ''}</p>
   ${me.reader || lock ? '' : `<p class="note">Photo reading is off, so you type the facts.${me.device ? ' <button class="bare" data-a="settings">Turn it on</button>' : ''}</p>`}
   ${bad.length && !lock && me.reader ? `<div class="row"><button data-a="read">Read ${bad.length} page${bad.length > 1 ? 's' : ''} ${bad.some(p => p.status === 'failed') ? 'again' : 'now'}</button></div>` : ''}
-  <div class="pages">${c.pages.map(p => `<div>${shot(p)}<p>Page ${p.n}. ${esc(p.status === 'failed' ? p.error : p.status === 'new' && !me.reader ? 'Saved' : STATE[p.status])} ${p.small ? '<span class="tag">Low resolution</span>' : ''}</p>${lock || p.status === 'reading' ? '' : `<button class="bare" data-a="drop" data-i="${p.id}">Remove</button>`}</div>`).join('')}</div>
+  <div class="pages">${c.pages.map(p => `<div>${shot(p)}<p>Page ${p.n}. ${esc(p.status === 'failed' ? p.error : p.status === 'new' && !me.reader ? 'Saved' : STATE[p.status])} ${p.small ? '<span class="tag">Low resolution</span>' : ''}${p.light ? ' <span class="soft">Read by the smaller free model, because today’s limit for the best one is used up.</span>' : ''}</p>${lock || p.status === 'reading' ? '' : `<button class="bare" data-a="drop" data-i="${p.id}">Remove</button>`}</div>`).join('')}</div>
   ${c.pages.length && (c.facts.length || !me.reader) ? `<div class="go"><button class="pri" data-a="go" data-k="${left || !me.reader ? 'check' : 'summary'}">${left ? 'Check the facts' : me.reader ? 'Go to summary' : 'Type the facts'}</button></div>` : ''}`;
   onPick(add);
 }
@@ -142,13 +142,22 @@ async function shrink(f) {
   cv.getContext('2d').drawImage(b, 0, 0, cv.width, cv.height); b.close();
   return jpeg(cv);
 }
+/* how sharp a photo is: the strength of its finest detail at a fixed size */
+async function sharpness(blob) {
+  const b = await createImageBitmap(blob), k = 1200 / Math.max(b.width, b.height), w = Math.round(b.width * k), h = Math.round(b.height * k), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const x = cv.getContext('2d', {willReadFrequently: true}); x.drawImage(b, 0, 0, w, h); b.close();
+  const d = x.getImageData(0, 0, w, h).data, g = i => d[i * 4 + 1]; let s = 0, q = 0, n = 0;
+  for (let j = 2; j < h - 2; j += 2) for (let i = 2; i < w - 2; i += 2) { const p = j * w + i, v = 4 * g(p) - g(p - 1) - g(p + 1) - g(p - w) - g(p + w); s += v; q += v * v; n++; }
+  return {sharp: q / n - (s / n) ** 2};
+}
 let adding = false;
 /* each page starts being read as soon as it is saved */
 async function add(files) {
-  const id = c.id; adding = true;
+  const id = c.id, blurred = []; adding = true;
   try {
     for (const [i, f] of files.entries()) {
       let blob = await shrink(f);
+      const {sharp} = await sharpness(blob); if (sharp < 14) blurred.push(i + 1);
       if (me.reader && !me.free) blob = await hide(blob, i + 1, files.length);      // it is about to leave the phone, so names go first
       if (!blob) continue;
       if ($('#prog')) $('#prog').textContent = `Saving page ${i + 1} of ${files.length}…`;
@@ -158,6 +167,7 @@ async function add(files) {
       await refresh();
     }
   } finally { adding = false; if (me && c) await refresh().catch(() => {}); }
+  if (blurred.length) say(files.length === 1 ? 'That photo looks blurred. Take it again for a better reading.' : `Photo${blurred.length > 1 ? 's' : ''} ${blurred.join(', ')} of ${files.length} look${blurred.length > 1 ? '' : 's'} blurred. Take ${blurred.length > 1 ? 'them' : 'it'} again for a better reading.`);
 }
 const hide = (blob, i, n) => new Promise(async done => {
   const b = await createImageBitmap(blob), boxes = []; let from = null, cur = null;
@@ -190,7 +200,7 @@ function row(f) {
   const lock = c.status !== 'open', torn = f.value.includes('[?]'), name = `<b>${esc(f.label) || SECTIONS[f.section]}</b>${f.date ? ` <span class="soft">${esc(f.date)}</span>` : ''}`, b = (a, t, k = '') => `<button class="${k}" data-a="${a}" data-i="${f.id}">${t}</button>`;
   if (!lock && (editing.has(f.id) || (isTodo(f) && torn))) return `<div class="r edit"><div>${name}${torn ? ' <span class="tag">Hard to read</span>' : ''}<textarea rows="1" data-v="${f.id}" aria-label="${esc(f.label)}">${esc(typed.get(f.id) ?? f.value)}</textarea><div class="row">${b('save', 'Save', 'pri')}${b('no', 'Remove')}${editing.has(f.id) ? b('stop', 'Cancel', 'bare') : ''}</div></div></div>`;
   if (f.state === 'no') return `<div class="r no"><div><s>${esc(f.label)} ${esc(f.value)}</s></div>${lock ? '' : b('undo', 'Put back', 'bare')}</div>`;
-  if (isTodo(f) && f.second === 'differs' && f.alt) return `<div class="r ask"><div>${name} <span class="tag bad">Two readings differ</span><p>Which one matches the photo?</p><div class="pair">${b('ok', esc(f.value))}${b('alt', esc(f.alt))}</div>${gloss(f)}${look(f)}${b('edit', 'Neither, I’ll type it', 'bare')}</div></div>`;
+  if (isTodo(f) && f.second === 'differs' && f.alt) return `<div class="r ask"><div>${name} <span class="tag bad">Two readings differ</span><p>${f.vote ? 'A third reading agreed with the first one below. Check it against the photo.' : 'Which one matches the photo?'}</p><div class="pair">${f.vote === 'second' ? b('alt', esc(f.alt), 'likely') + b('ok', esc(f.value)) : b('ok', esc(f.value), f.vote ? 'likely' : '') + b('alt', esc(f.alt))}</div>${gloss(f)}${look(f)}${b('edit', 'Neither, I’ll type it', 'bare')}</div></div>`;
   const own = isTodo(f) && needs(f), tag = !isTodo(f) ? '' : f.second === 'differs' ? 'Second reading could not find this' : f.second === 'only' ? 'Seen only on second reading' : !f.sure ? 'Hard to read' : f.second === 'none' ? 'Read once only' : '';
   return `<div class="r ${own ? 'ask' : f.state}"><div>${name}${tag ? ` <span class="tag">${tag}</span>` : ''}<br>${esc(f.value)}${gloss(f)}${look(f)}</div>${lock ? '' : `<div class="acts">${own ? b('ok', 'Correct', 'pri') : f.state === 'ok' ? '<span class="done" role="img" aria-label="Checked">✓</span>' : ''}${b('edit', 'Edit', 'bare')}</div>`}</div>`;
 }

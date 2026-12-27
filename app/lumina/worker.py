@@ -29,9 +29,33 @@ def _fact(raw):
             "sure": raw.get("sure") is True and "[?]" not in value, "second": "none"}
 
 
+def _third(provider, strips, facts, usage):
+    """Where two readings differ, a third looks again without seeing either. Two against one names the likelier answer."""
+    left = [f for f in facts if f["second"] == "differs"][:40]
+    if not left:
+        return
+    try:
+        answer, used = provider.third(strips, [{"id": i, "section": SECTIONS[f["section"]], "label": f["label"], "date": f["date"] or None,
+                                                "where": f["where"]} for i, f in enumerate(left)])
+    except ai.AIError:
+        return                                                           # it only helps; the page is already read
+    usage.append(used)
+    for item in answer.get("items") or []:
+        i, value = (item.get("id"), _clean(item.get("value"), 600)) if isinstance(item, dict) else (None, "")
+        if not value or not isinstance(i, int) or not 0 <= i < len(left):
+            continue
+        f = left[i]
+        if readings_agree(f["section"], f["label"], f["value"], value):
+            f.update({"vote": "first"} if f["alt"] else {"second": "same"})
+        elif f["alt"] and readings_agree(f["section"], f["label"], f["alt"], value):
+            f["vote"] = "second"
+
+
 def read(provider, jpeg):
-    """Two readings of one page. Returns (patient, facts, usage). The second never sees the first's values."""
-    first, used = provider.first(jpeg)
+    """Two readings of one page, and a third where they differ. Returns (patient, facts, usage). The second never sees the first's values."""
+    strips = [images.strip(jpeg, p) for p in (1, 2, 3)]
+    lit = [images.even(s) for s in strips]                               # shadows lifted
+    first, used = provider.first(jpeg, lit)
     usage = [used]
     if not isinstance(first, dict):
         raise ai.AIError("The reading came back incomplete.", retry=True)
@@ -41,7 +65,7 @@ def read(provider, jpeg):
     asked = [{"id": i, "section": SECTIONS[f["section"]], "label": f["label"], "date": f["date"] or None,
               "where": f["where"]} for i, f in enumerate(facts)]
     try:
-        second, used = provider.second([images.strip(jpeg, p) for p in (1, 2, 3)], asked)
+        second, used = provider.second(lit, asked)
         usage.append(used)
         answers = {i.get("id"): i.get("value") for i in second.get("items") or [] if isinstance(i, dict)}
         for i, f in enumerate(facts):
@@ -49,6 +73,7 @@ def read(provider, jpeg):
                 other = _clean(answers[i], 600)
                 same = bool(other) and readings_agree(f["section"], f["label"], f["value"], other)
                 f["second"], f["alt"] = ("same", "") if same else ("differs", other)
+        _third(provider, strips, facts, usage)
         for f in filter(None, map(_fact, second.get("missed") or [])):
             if not any(g["section"] == f["section"] and readings_agree(f["section"], f["label"], g["value"], f["value"])
                        for g in facts):
@@ -121,7 +146,7 @@ class Worker:
                     continue                                         # the same thing written on another page
                 db.add(Fact(case_id=case.id, page_id=page.id, seq=page.n * 1000 + i, section=f["section"],
                             part=f["part"], sure=f["sure"], second=f["second"], data_enc=self.vault.seal(
-                                {k: f[k] for k in ("label", "value", "original", "date", "alt")})))
+                                {k: f.get(k, "") for k in ("label", "value", "original", "date", "alt", "vote")})))
             page.status, page.error, page.claim, page.due = "done", "", None, None
             page.patient_enc = self.vault.seal(patient)
             case.rev += 1

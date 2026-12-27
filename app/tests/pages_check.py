@@ -7,6 +7,7 @@ from functools import partial
 from pathlib import Path
 
 from docx import Document
+from PIL import Image, ImageDraw, ImageFilter
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,6 +33,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = "http://localhost:8400/lumina-clinical-core/"
 for i in range(2):
     (out / f"in{i}.jpg").write_bytes(photo(f"page {i}"))
+_im = Image.open(out / "in1.jpg").convert("RGB").filter(ImageFilter.GaussianBlur(6)); ImageDraw.Draw(_im).rectangle((0, 0, 9, 9), fill=(200, 60, 60)); _im.filter(ImageFilter.GaussianBlur(4)).save(out / "blur.jpg")
 calls, busy = [], [1]
 
 
@@ -63,7 +65,9 @@ def gemini(route):
     google.append((model, len(parts) - 1))
     if "bad" in route.request.headers.get("x-goog-api-key", ""):
         return route.fulfill(status=400, json={"error": {"code": 400, "message": "API key not valid. Please pass a valid API key."}}, headers=cors)
-    if model == "gemini-3.1-flash-lite":                      # as if Google had retired the second model
+    if model == "gemini-3.8-flash" and len(google) > 8:         # the best model's free limit for the day runs out
+        return route.fulfill(status=429, json={"error": {"message": "Quota exceeded: PerDayPerProjectPerModel-FreeTier"}}, headers=cors)
+    if model == "gemini-3.6-flash":                           # as if Google had retired the second model
         return route.fulfill(status=404, json={"error": {"code": 404}}, headers=cors)
     if len(parts) > 1 and limits:
         limits.pop()
@@ -244,7 +248,13 @@ with sync_playwright() as p:
     d.value.save_as(out / "free.docx")
     head = Document(out / "free.docx").sections[0].header.paragraphs[0].text
     assert "PRACTICE" in head and "NOT CLEARED" in head, head
-    print("google calls:", google)
+    g.click("[data-a=home]")                                  # the next page falls back to the smaller model and says so
+    google.extend([("-", 0)] * 9)
+    g.set_input_files("#cam", out / "blur.jpg")
+    g.wait_for_selector("text=That photo looks blurred")
+    g.wait_for_selector("text=Read by the smaller free model", timeout=60000)
+    g.screenshot(path=out / "p10.png")
+    print("google calls:", [x for x in google if x[1] or x[0] != "-"])
     cdp = ctx.new_cdp_session(g)
     print("install problems:", [e["errorId"] for e in cdp.send("Page.getInstallabilityErrors")["installabilityErrors"]])
     print("reader calls:", sorted({c[:2] for c in calls}), "second saw first's value:", any(c[2] for c in calls if c[1] == 3))

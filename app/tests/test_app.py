@@ -189,10 +189,10 @@ class Stub(Fake):
     def __init__(self, errors=(), second_error=None, answer=None):
         self.errors, self.second_error, self.answer = list(errors), second_error, answer
 
-    def first(self, page):
+    def first(self, page, strips=()):
         if self.errors:
             raise self.errors.pop(0)
-        return (self.answer, ("m", 1, 2)) if self.answer else super().first(page)
+        return (self.answer, ("m", 1, 2)) if self.answer else super().first(page, strips)
 
     def second(self, strips, items):
         assert not any("16,200" in str(i) for i in items)          # the second reader never sees the first's values
@@ -375,6 +375,33 @@ def test_examination_is_in_the_usual_order():
 def test_urea_nitrogen_is_not_printed_as_urea():
     words = json.dumps(clinical.build({}, [fact("investigations", "BUN", "14")], "", "H"))
     assert "BUN: 14" in words and "UREA" not in words
+
+
+def test_a_third_reading_breaks_ties_but_a_person_still_decides():
+    from lumina import worker
+    f = lambda v, alt: {"section": "treatment", "label": "Ceftriaxone", "value": v, "alt": alt, "date": "", "where": "", "second": "differs", "sure": True}
+    facts = [f("Inj Ceftriaxone 7 g IV", "Inj Ceftriaxone 1 g IV"), f("Inj Pan 40 mg IV", "Inj Pan 80 mg IV"), f("Inj Emeset 4 mg IV", ""), f("Inj Lasix 20 mg IV", "Inj Lasix 40 mg IV")]
+
+    class Third:
+        def third(self, strips, items):
+            assert not any("mg" in str(i) or " g " in str(i) for i in items)
+            return {"items": [{"id": 0, "value": "Inj Ceftriaxone 1 g IV"}, {"id": 1, "value": "Inj Pan 40 mg IV"}, {"id": 2, "value": "Inj Emeset 4 mg IV"}, {"id": 3, "value": "Inj Lasix 60 mg IV"}, {"id": 99, "value": "x"}]}, ("m", 1, 1)
+    worker._third(Third(), [], facts, [])
+    assert [x.get("vote") for x in facts] == ["second", "first", None, None] and [x["second"] for x in facts] == ["differs", "differs", "same", "differs"]
+    assert facts[0]["value"].startswith("Inj Ceftriaxone 7") and clinical.needs_own_check(facts[0]) and clinical.needs_own_check(facts[1])
+
+
+def test_shadows_are_lifted():
+    import io as _io
+    from PIL import Image, ImageDraw
+    from lumina import images
+    im = Image.new("RGB", (800, 800), (235, 235, 230))
+    ImageDraw.Draw(im).rectangle((0, 400, 800, 800), fill=(95, 95, 92))
+    for y in (200, 600):
+        ImageDraw.Draw(im).rectangle((300, y, 306, y + 60), fill=(30, 35, 70) if y < 400 else (12, 14, 28))
+    b = _io.BytesIO(); im.save(b, "JPEG", quality=95)
+    out = Image.open(_io.BytesIO(images.even(b.getvalue()))).convert("L")
+    assert abs(out.getpixel((100, 200)) - out.getpixel((100, 700))) < 12 and out.getpixel((303, 630)) < 90      # paper evened, ink still dark
 
 
 def test_provider_request_and_errors():

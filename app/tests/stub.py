@@ -4,7 +4,7 @@
 class Fake:
     first_model = second_model = "fake"
 
-    def first(self, page):
+    def first(self, page, strips=()):
         def f(section, label, value, part, date=None, sure=True):
             return dict(section=section, label=label, value=value, part=part, date=date, sure=sure, where=label)
         return {"patient": {"initials": "RK", "age": "52", "sex": "M"}, "facts": [
@@ -20,6 +20,9 @@ class Fake:
     def second(self, strips, items):
         known = {f["label"]: f["value"].replace("7 g", "1 g") for f in self.first(b"")[0]["facts"]}
         return {"items": [{"id": i["id"], "value": known.get(i["label"])} for i in items], "missed": []}, ("fake", 0, 0)
+
+    def third(self, strips, items):
+        return self.second(strips, items)[0], ("fake", 0, 0)
 
     def course(self, facts):
         return "Fever settled by 05/11/26, with SpO2 96% on room air.", ("fake", 0, 0)

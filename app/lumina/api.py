@@ -214,7 +214,7 @@ def create_app(settings=None, provider=None, sessions=None):
 
     def load(db, case):
         facts = [fact_out(f) for f in db.scalars(select(Fact).where(Fact.case_id == case.id).order_by(Fact.seq, Fact.id))]
-        pages = [{"id": p.id, "n": p.n, "status": p.status, "error": p.error, "small": min(p.w, p.h) < 900,
+        pages = [{"id": p.id, "n": p.n, "status": p.status, "error": p.error, "small": min(p.w, p.h) < 1200,
                   "patient": vault.open(p.patient_enc)}
                  for p in db.scalars(select(Page).where(Page.case_id == case.id).order_by(Page.n))]
         course = vault.open(case.course_enc, "")

@@ -1,7 +1,7 @@
 """Photo handling: everything uploaded is decoded and redrawn, so metadata and hidden content are dropped."""
 import io
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageMath, ImageOps
 
 Image.MAX_IMAGE_PIXELS = 64_000_000
 MAX_BYTES, EDGE = 12 * 1024 * 1024, 2576
@@ -42,3 +42,14 @@ def strip(jpeg: bytes, part: int):
     with Image.open(io.BytesIO(jpeg)) as im:
         a, b = STRIPS[part]
         return _jpeg(im.crop((0, int(im.height * a), im.width, int(im.height * b))), 90)
+
+
+def even(jpeg: bytes):
+    """The same picture with shadows lifted: each spot is divided by the brightness of the paper around it."""
+    with Image.open(io.BytesIO(jpeg)) as im:
+        im = im.convert("RGB")
+    small = im.convert("L").resize((max(8, im.width // 16), max(8, im.height // 16)), Image.BOX)
+    paper = small.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(3)).resize(im.size, Image.BILINEAR)
+    lift = lambda band: ImageMath.lambda_eval(
+        lambda a: a["convert"](a["min"](a["b"] * 240 / a["max"](a["p"], 45), 255), "L"), b=band, p=paper)
+    return _jpeg(Image.merge("RGB", [lift(b) for b in im.split()]), 90)

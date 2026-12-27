@@ -1,5 +1,5 @@
 /* Everything the server does, done on this device instead. Records are encrypted with the owner's password. */
-import {FIRST, SECOND, COURSE, FIRST_SCHEMA, SECOND_SCHEMA, SECTIONS, IDENTITY, USUAL, PANELS} from './reader.js';
+import {FIRST, SECOND, CLOSE_UPS, COURSE, FIRST_SCHEMA, SECOND_SCHEMA, SECTIONS, IDENTITY, USUAL, PANELS} from './reader.js';
 
 const CRITICAL = new Set(['allergy', 'admdx', 'diagnosis', 'investigations', 'treatment', 'dcmeds', 'procedures']);
 const ESSENTIAL = ['allergy', 'diagnosis', 'condition', 'dcmeds', 'advice', 'followup'];
@@ -233,6 +233,24 @@ async function strip(blob, part) {
   cv.width = b.width; cv.height = Math.round(b.height * (z - a)); cv.getContext('2d').drawImage(b, 0, -Math.round(b.height * a)); b.close();
   return new Promise(r => cv.toBlob(r, 'image/jpeg', .9));
 }
+/* the same picture with shadows lifted: each spot is divided by the brightness of the paper around it. Same steps as lumina/images.py */
+export async function even(blob) {
+  const b = await createImageBitmap(blob), w = b.width, h = b.height, sw = Math.max(8, w >> 4), sh = Math.max(8, h >> 4);
+  const make = (w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; return [cv, cv.getContext('2d', {willReadFrequently: true})]; };
+  const [cv, x] = make(w, h), [sc, sx] = make(sw, sh); x.drawImage(b, 0, 0); sx.imageSmoothingQuality = 'high'; sx.drawImage(b, 0, 0, sw, sh); b.close();
+  const s = sx.getImageData(0, 0, sw, sh), grey = new Float32Array(sw * sh), at = (a, i, j) => a[Math.min(sh - 1, Math.max(0, j)) * sw + Math.min(sw - 1, Math.max(0, i))];
+  for (let i = 0; i < grey.length; i++) grey[i] = .299 * s.data[i * 4] + .587 * s.data[i * 4 + 1] + .114 * s.data[i * 4 + 2];
+  let g = new Float32Array(grey.length);
+  for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { let m = 0; for (let v = -2; v < 3; v++) for (let u = -2; u < 3; u++) m = Math.max(m, at(grey, i + u, j + v)); g[j * sw + i] = m; }      // paper, not ink
+  for (let n = 0; n < 2; n++) { const o = new Float32Array(g.length); for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) { let t = 0; for (let v = -2; v < 3; v++) for (let u = -2; u < 3; u++) t += at(g, i + u, j + v); o[j * sw + i] = t / 25; } g = o; }
+  for (let i = 0; i < g.length; i++) { s.data[i * 4] = s.data[i * 4 + 1] = s.data[i * 4 + 2] = g[i]; s.data[i * 4 + 3] = 255; }
+  sx.putImageData(s, 0, 0);
+  const [, px] = make(w, h); px.imageSmoothingQuality = 'high'; px.drawImage(sc, 0, 0, w, h);
+  const im = x.getImageData(0, 0, w, h), d = im.data, p = px.getImageData(0, 0, w, h).data;
+  for (let i = 0; i < d.length; i += 4) { const k = 240 / Math.max(45, p[i]); d[i] *= k; d[i + 1] *= k; d[i + 2] *= k; }
+  x.putImageData(im, 0, 0);
+  return new Promise(r => cv.toBlob(r, 'image/jpeg', .92));
+}
 export async function picture(pid, part = 0) {
   const k = pid + part;
   if (!pics.has(k)) { const b = await strip(await photo(pid), part); if (!vault) return ''; pics.set(k, URL.createObjectURL(b)); }
@@ -243,7 +261,9 @@ export async function picture(pid, part = 0) {
 const fail = (message, retry = false, wait = 0) => Object.assign(Error(message), {ai: true, retry, wait});
 const base64 = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(b); });
 const isFree = () => /^(AIza|AQ\.)/.test(me?.api || '');           // a Google key: free, but Google may use and read what is sent
-const models = () => isFree() ? ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'] : MODELS;
+/* strongest first. The next one takes over when a model's free limit for the day is used up, it is overloaded, or Google has retired it */
+const FREE = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'], rest = new Map();
+const models = (seen = {}) => isFree() ? [{role: 'first', seen}, {role: 'second', seen}] : MODELS;
 const parse = text => { try { return JSON.parse(text); } catch { throw fail('The reading came back incomplete.', true); } };
 async function send(url, headers, body) {
   try { return await fetch(url, {method: 'POST', signal: abort.signal, headers: {'content-type': 'application/json', ...headers}, body: JSON.stringify(body)}); }
@@ -260,21 +280,30 @@ async function askAnthropic(model, prompt, images, schema) {
   if (d?.stop_reason === 'max_tokens') throw fail('This page has too much writing to read at once. Photograph it in two halves.');
   return schema ? parse(text) : text.trim();
 }
-/* the free plan allows about 15 requests a minute for each model, so requests are spaced out */
+/* the free plan allows only a few requests a minute for each model, so requests are spaced out */
 const turn = {};
 const wait = ms => new Promise(r => setTimeout(r, ms));
-async function askGoogle(model, prompt, images, schema) {
-  const at = Math.max(Date.now(), turn[model] || 0); turn[model] = at + 4300; await wait(at - Date.now());
+async function askGoogle({role, seen}, prompt, images, schema) {
+  const open = FREE.filter(m => (rest.get(m) || 0) < Date.now()), other = role === 'second' ? open.filter(m => m !== seen.first) : open;      // the second reading should come from another model
+  let last = fail('The free Google service is busy, or today’s limit is used up. Try again later.');
+  for (const model of other.length ? other : open) {
+    try { const got = await askModel(model, prompt, images, schema); seen[role] = model; return got; }
+    catch (e) { if (!e.skip) throw e; rest.set(model, Date.now() + e.skip * 60000); last = e; }
+  }
+  throw last;
+}
+async function askModel(model, prompt, images, schema) {
+  const at = Math.max(Date.now(), turn[model] || 0); turn[model] = at + (/lite/.test(model) ? 4300 : 7000); await wait(at - Date.now());
   if (!me) throw fail('Locked.');
-  const r = await send(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {'x-goog-api-key': me.api}, {contents: [{role: 'user', parts: [...images.map(data => ({inline_data: {mime_type: 'image/jpeg', data}})), {text: prompt}]}], generationConfig: {maxOutputTokens: 16000, ...(schema ? {responseMimeType: 'application/json', responseJsonSchema: schema} : {})}});
+  const r = await send(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {'x-goog-api-key': me.api}, {contents: [{role: 'user', parts: [...images.map(data => ({inline_data: {mime_type: 'image/jpeg', data}})), {text: prompt}]}], generationConfig: {maxOutputTokens: 32000, ...(schema ? {responseMimeType: 'application/json', responseJsonSchema: schema} : {})}});
   const d = await r.json().catch(() => null), why = JSON.stringify(d?.error || '');
   if (r.status === 429) {
-    if (/PerDay/i.test(why)) throw fail('Today’s free Google limit is used up. Read the remaining pages tomorrow.');
+    if (/PerDay|limit: 0\b/i.test(why)) throw Object.assign(fail('Today’s free Google limit is used up. Read the remaining pages tomorrow.'), {skip: 120});
     throw fail('The free Google limit for this minute is used up. Try again in a minute.', true, parseFloat(/"retryDelay":"([\d.]+)s"/.exec(why)?.[1]) || 20);
   }
   if (/API_KEY|API key/i.test(why) || r.status === 401 || r.status === 403) throw fail('Google rejected the API key. Check it in Settings.');
-  if (r.status === 404 && model !== models()[0]) return askGoogle(models()[0], prompt, images, schema);
-  if (r.status >= 500) throw fail('The reading service is busy.', true);
+  if (r.status === 404) throw Object.assign(fail('Google’s free models have changed. The app needs an update.'), {skip: 1440});
+  if (r.status >= 500) throw Object.assign(fail('The reading service is busy.', true), {skip: 3});
   if (!r.ok) throw fail(`Google could not accept this request (code ${r.status}).`);
   const c = d?.candidates?.[0], text = (c?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
   if (c?.finishReason === 'MAX_TOKENS') throw fail('This page has too much writing to read at once. Photograph it in two halves.');
@@ -286,33 +315,45 @@ function fact(o) {
   const value = cut(o?.value, 600);
   return value && Object.hasOwn(SECTIONS, o.section) ? {id: id(), section: o.section, label: cut(o.label, 80), value, original: value, date: cut(o.date, 40), where: cut(o.where, 120), alt: '', part: [1, 2, 3].includes(o.part) ? o.part : 0, sure: o.sure === true && !value.includes('[?]'), second: 'none', state: 'todo', ver: 1} : null;
 }
-export async function readPage(askFirst, askSecond) {
+/* where two readings differ, a third looks again without seeing either. Two against one names the likelier answer; the person still decides */
+async function third(facts, askThird) {
+  const open = facts.filter(f => f.second === 'differs').slice(0, 40); if (!open.length || !askThird) return;
+  let r; try { r = await askThird(open.map(({section, label, date, where}, id) => ({id, section: SECTIONS[section], label, date: date || null, where}))); } catch { return; }      // it only helps; the page is already read
+  for (const i of Array.isArray(r?.items) ? r.items : []) {
+    const f = open[i?.id], v = cut(i?.value, 600); if (!f || !v) continue;
+    if (agree(f.section, f.label, f.value, v)) { if (f.alt) f.vote = 'first'; else f.second = 'same'; }
+    else if (f.alt && agree(f.section, f.label, f.alt, v)) f.vote = 'second';
+  }
+}
+export async function readPage(askFirst, askSecond, askThird) {
   const first = await askFirst(), facts = (Array.isArray(first?.facts) ? first.facts : []).map(fact).filter(Boolean);
   if (!facts.length) throw fail('No clinical writing was found. Take a closer, brighter photo.');
   try {
     const r = await askSecond(facts.map((f, i) => ({id: i, section: SECTIONS[f.section], label: f.label, date: f.date || null, where: f.where})));   // never the values
     const got = new Map((Array.isArray(r?.items) ? r.items : []).map(i => [i?.id, i?.value]));
     facts.forEach((f, i) => { if (!got.has(i)) return; const other = cut(got.get(i), 600), same = !!other && agree(f.section, f.label, f.value, other); f.second = same ? 'same' : 'differs'; f.alt = same ? '' : other; });
+    await third(facts, askThird);
     for (const f of (Array.isArray(r?.missed) ? r.missed : []).map(fact).filter(Boolean)) if (!facts.some(g => g.section === f.section && agree(f.section, f.label, g.value, f.value))) facts.push({...f, second: 'only', sure: false});
   } catch (e) { if (!e.ai || e.retry) throw e; }                 // read once only: every fact then needs its own check
   return {patient: Object.fromEntries(['initials', 'age', 'sex'].map(k => [k, cut(first.patient?.[k], 8)])), facts};
 }
-/* Google's small models see a whole page less sharply, so they also get its three parts */
-const CLOSE_UPS = '\nImage 1 is the whole page. Images 2, 3 and 4 are close-ups of its top, middle and bottom. They overlap, so list each item once.';
+/* the whole page as photographed, then its three parts, larger and with shadows lifted */
 async function work(c, p) {
   const mine = abort.signal, live = () => !mine.aborted && cases.get(c.id) === c && c.pages.includes(p) && p.status === 'reading';
   for (let n = 1; ; n++) {
     p.status = 'reading';
     try {
-      const b = await photo(p.id), parts = [await strip(b, 1), await strip(b, 2), await strip(b, 3)];
+      const b = await photo(p.id), parts = [await strip(b, 1), await strip(b, 2), await strip(b, 3)], lit = [];
+      for (const s of parts) lit.push(await even(s));
       if (isFree()) c.practice = true;
-      const {patient, facts} = await readPage(() => isFree() ? ask(models()[0], FIRST + CLOSE_UPS, [b, ...parts], FIRST_SCHEMA) : ask(models()[0], FIRST, [b], FIRST_SCHEMA), items => ask(models()[1], SECOND + JSON.stringify(items), parts, SECOND_SCHEMA));
+      const seen = {}, [one, two] = models(seen);
+      const {patient, facts} = await readPage(() => ask(one, FIRST + CLOSE_UPS, [b, ...lit], FIRST_SCHEMA), items => ask(two, SECOND + JSON.stringify(items), lit, SECOND_SCHEMA), items => ask(one, SECOND + JSON.stringify(items), parts, SECOND_SCHEMA));
       if (!live()) return;
       c.facts = c.facts.filter(f => f.page !== p.id);
       const known = new Set(c.facts.filter(f => f.state !== 'no').map(key3));
       for (const f of facts) if (!(known.has(key3(f)) && f.second === 'same' && f.section !== 'course')) c.facts.push({...f, page: p.id});
       parts.forEach((b, i) => { if (!pics.has(p.id + (i + 1))) pics.set(p.id + (i + 1), URL.createObjectURL(b)); });      // ready before they are looked at
-      Object.assign(p, {status: 'done', error: '', patient}); c.same = false; break;
+      Object.assign(p, {status: 'done', error: '', patient, light: isFree() && /lite/.test(seen.first)}); c.same = false; break;
     } catch (e) {
       if (!live()) return;
       if ((e.ai ? e.retry : true) && n < 3) { await new Promise(r => setTimeout(r, Math.max(e.wait || 0, 5 * 3 ** (n - 1)) * 1000)); if (!live()) return; continue; }
@@ -403,7 +444,7 @@ function score() {
 function out(c) {
   const done = c.facts.filter(f => f.original != null && f.state !== 'todo'), fixed = done.filter(f => f.state === 'ok' && norm(f.value) !== norm(f.original));
   return structuredClone({id: c.id, status: c.status, rev: c.rev, identity: c.identity, course: c.course, none: c.none, note: c.note, approval: c.approval, facts: c.facts.map(f => ({...f, own_check: ownCheck(f)})),
-    pages: c.pages.map(({id, n, status, error, small}) => ({id, n, status, error, small})), blockers: blockers(c.facts, judged(c), c.course, c.none, c.same), missing: missing(c.facts, c.none), different_patients: differ(c.pages) && !c.same,
+    pages: c.pages.map(({id, n, status, error, small, light}) => ({id, n, status, error, small, light})), blockers: blockers(c.facts, judged(c), c.course, c.none, c.same), missing: missing(c.facts, c.none), different_patients: differ(c.pages) && !c.same,
     summary: c.final?.blocks ? c.final : summary(c), accuracy: {checked: done.length, corrected: fixed.length, removed: done.filter(f => f.state === 'no').length, added: c.facts.filter(f => f.second === 'hand').length, corrected_flagged: fixed.filter(f => f.second !== 'same' || !f.sure).length}, usual: c.status === 'open' ? usualLines(c) : [], consultants: [], consultant: null, can_approve: false, owner: true});
 }
 export async function call(method, path, b) {
@@ -469,7 +510,7 @@ export async function call(method, path, b) {
     if (side < 400) stop(422, 'This photo is too small to read. Take it again, closer.');
     if (c.pages.some(p => p.sha === sha)) stop(409, 'This photo is already in the case.');
     if (c.pages.length >= MAX_PAGES) stop(422, `A case can have ${MAX_PAGES} pages.`);
-    const pg = {id: id(), n: Math.max(0, ...c.pages.map(p => p.n)) + 1, status: 'new', error: '', small: side < 900, sha, patient: null};
+    const pg = {id: id(), n: Math.max(0, ...c.pages.map(p => p.n)) + 1, status: 'new', error: '', small: side < 1200, sha, patient: null};
     await put('page:' + pg.id, await seal(vault, data)); c.pages.push(pg);
   }
   else if (s[2] === 'read' || s[2] === 'course') {

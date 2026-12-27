@@ -78,6 +78,10 @@ Use only the facts in this JSON. Do not add causes, interpretations, normal find
 """
 
 
+CLOSE_UPS = """
+Image 1 is the whole page. Images 2, 3 and 4 are close-ups of its top, middle and bottom. They overlap, so list each item once."""
+
+
 class Anthropic:
     URL = "https://api.anthropic.com/v1/messages"
 
@@ -122,11 +126,14 @@ class Anthropic:
         except ValueError as exc:
             raise AIError("The reading came back incomplete.", retry=True) from exc
 
-    def first(self, page):
-        return self._ask(self.first_model, FIRST, [page], FIRST_SCHEMA)
+    def first(self, page, strips=()):
+        return self._ask(self.first_model, FIRST + (CLOSE_UPS if strips else ""), [page, *strips], FIRST_SCHEMA)
 
     def second(self, strips, items):
         return self._ask(self.second_model, SECOND + json.dumps(items, ensure_ascii=False), strips, SECOND_SCHEMA)
+
+    def third(self, strips, items):
+        return self._ask(self.first_model, SECOND + json.dumps(items, ensure_ascii=False), strips, SECOND_SCHEMA)
 
     def course(self, facts):
         return self._ask(self.second_model, COURSE + json.dumps(facts, ensure_ascii=False))

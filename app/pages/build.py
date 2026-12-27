@@ -114,7 +114,7 @@ for name in ("local.js", "units.js"):
 dump = lambda v: json.dumps(v, ensure_ascii=False)
 (out / "reader.js").write_text("/* Made by build.py from lumina/ai.py */\n" + "".join(
     f"export const {n} = {dump(v)};\n" for n, v in {
-        "SECTIONS": SECTIONS, "IDENTITY": IDENTITY, "USUAL": USUAL, "PANELS": PANELS, "FIRST": ai.FIRST, "SECOND": ai.SECOND, "COURSE": ai.COURSE,
+        "SECTIONS": SECTIONS, "IDENTITY": IDENTITY, "USUAL": USUAL, "PANELS": PANELS, "FIRST": ai.FIRST, "SECOND": ai.SECOND, "CLOSE_UPS": ai.CLOSE_UPS, "COURSE": ai.COURSE,
         "FIRST_SCHEMA": ai.FIRST_SCHEMA, "SECOND_SCHEMA": ai.SECOND_SCHEMA}.items()))
 html = (ROOT / "web/index.html").read_text()
 csp = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' "
@@ -131,7 +131,7 @@ for icon in man["icons"]:
     icon["src"] = "." + icon["src"]
 (out / "manifest.webmanifest").write_text(dump(man))
 sw = (ROOT / "web/sw.js").read_text()
-for a, b in (("lumina-shell-5", "lumina-pages-7"),
+for a, b in (("lumina-shell-6", "lumina-pages-8"),
              ("['/', '/app.css', '/app.js', '/hints.js', '/abbr.js', '/baloo2.woff2', '/figtree.woff2', '/icon-192.png', '/manifest.webmanifest']",
               "['', 'app.css', 'app.js', 'hints.js', 'abbr.js', 'units.js', 'baloo2.woff2', 'figtree.woff2', 'local.js', 'reader.js', 'jszip.min.js', 'icon-192.png', 'manifest.webmanifest'].map(f => new URL(f, self.registration.scope).pathname)"),
              ("Nothing from /api is ever stored.", "Clinical data is never stored here."),
