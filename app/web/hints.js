@@ -70,6 +70,14 @@ export function hints(c) {
   if (a && z && z < a) say([inn, gone].filter(Boolean), 'The discharge date is before the admission date.');
   if (a && z && z - a > 120) say([inn, gone].filter(Boolean), `That is a stay of ${z - a} days. Check both dates.`);
   if (a) for (const f of of('treatment', 'course', 'procedures')) { const d = day(f.date); if (d && (d < a - 1 || (z && d > z))) say([f], `The date ${f.date} is outside the hospital stay.`); }
+  /* the same thing written as done in one place and not done in another */
+  const done = new Map();
+  for (const f of of('procedures', 'course', 'diagnosis', 'obstetric', 'investigations', 'treatment', 'advice')) for (const part of f.value.replace(/\bb\/l\b|\bbilateral\b/gi, ' ').split(/[/.,;\n]|\band\b|\bwith\b/i)) {
+    if (!/\bdone\b/i.test(part)) continue;
+    const what = part.toLowerCase().replace(/\b(not|no|done|was|were|is|has|been)\b/g, ' ').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim(), no = /\bnot\b|\bno\b/i.test(part), was = done.get(what);
+    if (!what) continue;
+    if (was && was.no !== no) say([was.f, f], `One page says ${what} was done and another says it was NOT done. Find out which is right before the patient leaves.`); else if (!was) done.set(what, {f, no});
+  }
   const text = of('menstrual').map(f => `${f.label} ${f.value}`).join(' ; '), lmp = day(/lmp\D{0,12}([\d/.-]+)/i.exec(text)?.[1]), edd = day(/edd\D{0,12}([\d/.-]+)/i.exec(text)?.[1]);
   if (lmp && edd && Math.abs(edd - lmp - 280) > 14) say(of('menstrual').filter(f => /lmp|edd/i.test(f.label + f.value)), 'The EDD is not about 40 weeks after the LMP. Check both dates.');
   return out;

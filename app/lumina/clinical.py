@@ -41,9 +41,15 @@ PANELS = [
              ["A:G", ["a:g", "ag", "agratio"], []], ["TB", ["tb", "totalbilirubin", "tbil"], [["mg/dL", .05, 60]]],
              ["DB", ["db", "directbilirubin", "dbil"], [["mg/dL", .01, 50]]], ["SGOT", ["sgot", "ast"], [["U/L", 1, 20000]]],
              ["SGPT", ["sgpt", "alt"], [["U/L", 1, 20000]]], ["ALP", ["alp"], [["U/L", 5, 5000]]]]],
-    ["COAGULATION", [["PT", ["pt", "prothrombintime"], [["sec", 8, 150]]], ["INR", ["inr", "ptinr"], []], ["APTT", ["aptt"], [["sec", 15, 200]]]]],
+    ["COAGULATION", [["BT", ["bt", "bleedingtime"], []], ["CT", ["ct", "clottingtime"], []], ["PT", ["pt", "prothrombintime"], [["sec", 8, 150]]], ["INR", ["inr", "ptinr"], []], ["APTT", ["aptt"], [["sec", 15, 200]]]]],
     ["SUGARS", [["FBS", ["fbs", "fastingbloodsugar"], [["mg/dL", 40, 1500]]], ["PPBS", ["ppbs"], [["mg/dL", 40, 1500]]], ["HbA1c", ["hba1c"], [["%", 3, 20]]]]],
-    ["THYROID", [["TSH", ["tsh"], [["\u00b5IU/mL", .001, 500]]]]],
+    ["THYROID", [["T3", ["t3", "ft3"], []], ["T4", ["t4", "ft4"], []], ["TSH", ["tsh"], [["\u00b5IU/mL", .001, 500]]]]],
+    ["OTHER BLOOD TESTS", [["CRP", ["crp"], []], ["PROCALCITONIN", ["procal", "procalcitonin", "pct", "sprocalcitonin"], []], ["CALCIUM", ["ca", "calcium", "scalcium", "ca++", "ca2+"], []],
+                           ["PHOSPHORUS", ["ipo4", "po4", "phosphorus", "phosphate", "sphosphorus"], []], ["iPTH", ["ipth", "pth"], []], ["LDH", ["ldh", "sldh"], []],
+                           ["FERRITIN", ["ferritin", "sferritin"], []], ["D-DIMER", ["ddimer", "d-dimer"], []]]],
+    ["SEROLOGY", [["HIV", ["hiv", "hiv1&2", "hiv12"], []], ["HBsAg", ["hbsag"], []], ["HCV", ["hcv", "antihcv"], []], ["VDRL", ["vdrl", "rpr"], []]]],
+    ["URINE ROUTINE", [["pH", ["urineph"], []], ["PROTEIN", ["urineprotein", "urineproteins", "urinealbumin"], []], ["GLUCOSE", ["urineglucose", "urinesugar"], []], ["KETONES", ["urineketones", "urineketone"], []],
+                       ["PUS CELLS/WBC", ["urinewbc", "urinepuscells", "puscells"], []], ["RBC", ["urinerbc"], []], ["EPITHELIAL CELLS", ["urineepithelialcells", "urineepicells", "epithelialcells", "epicells"], []]]],
 ]
 
 
@@ -107,11 +113,24 @@ def date_key(text):
     return (int(m[3] or 0) % 100, int(m[2]), int(m[1])) if m else (0, 0, 0)
 
 
+BY_DATE = {"investigations", "procedures", "treatment", "course"}
+
+
+def with_year(text, facts):
+    """A sort key. A date written without its year takes the year of the nearest full date in the case."""
+    year, month, day = date_key(text)
+    if month and not year:
+        full = [k for k in (date_key(f["date"]) for f in facts) if k[0]]
+        near = min(((abs((y + step) * 12 + month - (y * 12 + m)), y + step) for y, m, _ in full for step in (-1, 0, 1)), default=(0, 0))
+        year = near[1]
+    return year, month, day
+
+
 def confirmed(facts, section):
-    """Confirmed facts in date order. The same thing written on two pages appears once."""
+    """Confirmed facts, once each. Events are in date order, undated ones last. History and examination keep the order of the pages."""
     seen, out = set(), []
     for f in sorted((f for f in facts if f["state"] == "ok" and f["section"] == section),
-                    key=lambda f: date_key(f["date"])):
+                    key=lambda f: (not date_key(f["date"])[1], with_year(f["date"], facts)) if section in BY_DATE else 0):
         key = (norm(f["label"]), norm(f["value"]), norm(f["date"]))
         if key not in seen:
             seen.add(key)
@@ -179,9 +198,13 @@ def _dated(f):
     return (f"{f['date']}: " if f["date"] and f["section"] != "dcmeds" else "") + _line(f)
 
 
-def _test(label):
-    key = re.sub(r"[^a-z0-9:+-]", "", label.lower())
-    return next(((p, c) for p, (_, cols) in enumerate(PANELS) for c, (_, names, _u) in enumerate(cols) if key in names), None)
+def _test(label, value):
+    """Where a result belongs in PANELS, and whether the sheet calls it a repeat."""
+    again = re.match(r"(repeat|rpt)\b[\s:.-]*", label.strip(), re.I)
+    key = re.sub(r"[^a-z0-9:+-]", "", (label.strip()[again.end():] if again else label).lower())
+    if key == "ct" and not re.search(r"\d\s*(min|sec|m\b|s\b|'|\")", value.lower()):        # a CT scan, not a clotting time
+        return None, False
+    return next(((p, c) for p, (_, cols) in enumerate(PANELS) for c, (_, names, _u) in enumerate(cols) if key in names), None), bool(again)
 
 
 BARE = re.compile(r"[<>]?\s*\d[\d,]*(\.\d+)?")
@@ -221,19 +244,33 @@ def _vital(f):
     return f | {"value": value + unit}
 
 
+def _day(f, again):
+    """One row for one day however its date is written: 19/11/25, 19.11.2025. A repeat test gets its own row."""
+    date, k = f["date"].strip(), date_key(f["date"])
+    plain = re.fullmatch(r"\d{1,2}\D\d{1,2}(\D\d{2,4})?", date)
+    date = re.sub(r"\D", "/", date) if plain else date
+    return (k if plain else date, again), (f"{date} (repeat)" if date else "Repeat, no date") if again else date or "No date"
+
+
 def _results(rows):
     """Blood group, then one dated table for each panel, then every other result on its own line."""
-    out, rest, grids = [], [], {}
+    out, rest, grids, names = [], [], {}, {}
     for f in rows:
-        where = _test(f["label"])
+        where, again = _test(f["label"], f["value"])
         if re.search(r"\bblood (group|grouping)\b", norm(f["label"])):
             out.append({"line": [[f"BLOOD GROUP: {f['value']}", 1]]})
         elif where:
-            grids.setdefault(where[0], {}).setdefault(f["date"] or "No date", {}).setdefault(where[1], []).append(f["value"])
+            day, name = _day(f, again)
+            names.setdefault(day, name)
+            cell = grids.setdefault(where[0], {}).setdefault(day, {}).setdefault(where[1], [])
+            if f["value"] not in cell:
+                cell.append(f["value"])
         else:
             rest.append({"line": [[(f"{f['date']} " if f["date"] else "") + _line(f), 1]]})
     for p in sorted(grids):
-        days, columns = grids[p], []
+        # the rows are already in date order; a repeat goes straight under its own day
+        order = list(dict.fromkeys(d for k in grids[p] for d in ((k[0], False), (k[0], True)) if d in grids[p]))
+        days, columns = {d: grids[p][d] for d in order}, []
         for c in sorted({c for row in days.values() for c in row}):
             title, _, units = PANELS[p][1][c]
             head, texts = _column(title, units, [v for row in days.values() for v in row.get(c, [])])
@@ -241,8 +278,17 @@ def _results(rows):
             columns.append([head] + [" / ".join(next(left) for _ in row.get(c, [])) for row in days.values()])
         if PANELS[p][0]:
             out += [{"gap": 1}, {"line": [[PANELS[p][0], 1]]}]
-        out.append({"table": [list(r) for r in zip(["DATE", *days], *columns)]})
+        out.append({"table": [list(r) for r in zip(["DATE", *(names[d] for d in days)], *columns)]})
     return out + ([{"gap": 1}] if grids else []) + rest
+
+
+VITALS = ("temp|temperature", "pulse|pr|hr", "bp", "rr", "spo2", "grbs")
+SYSTEMS = ("pallor|icterus|cyanosis|clubbing|lymph[a-z]*|(o)?edema|built|gcs", "breast|spine|thyroid", "cvs|heart", "rs|chest|lungs", "cns", "pa|per abdomen|abdomen|p a", "auscultation|fhr|fhs|ctg|admission ctg|nst", "ps|per speculum|p s",
+           "pv|per vaginal|per vaginum|p v|pelvic", "pr|per rectal|p r", "le|local|l e|wound")
+
+
+def _rank(groups):
+    return lambda f: next((i for i, g in enumerate(groups) if re.match(rf"({g})\b", norm(f["label"]))), len(groups))
 
 
 def build(identity, facts, course, hospital):
@@ -292,12 +338,13 @@ def build(identity, facts, course, hospital):
     exam = confirmed(facts, "exam")
     vital = [f for f in exam if re.search(r"^(pulse|pr|hr|bp|temp|temperature|rr|spo2|grbs)\b", norm(f["label"]))]
     general = [f for f in exam if f not in vital and re.search(r"^(general|ge|gc|)$|general", norm(f["label"]))]
+    vital, others = sorted(vital, key=_rank(VITALS)), sorted((f for f in exam if f not in vital and f not in general), key=_rank(SYSTEMS))
     if exam:
         out.append({"line": [["ON EXAMINATION: ", 1], [" ".join(f["value"] for f in general), 0]]})
         if vital:
             out.append({"line": [["   ".join(_dated(_vital(f)) for f in vital), 1]]})
         out.extend({"line": [[f"{f['label']}: ", 1], [(f"{f['date']}: " if f["date"] else "") + f["value"], 0]]}
-                   for f in exam if f not in vital and f not in general)
+                   for f in others)
     tests = confirmed(facts, "investigations")
     if tests:
         out += [{"line": [["INVESTIGATIONS:", 2]]}] + _results(tests)

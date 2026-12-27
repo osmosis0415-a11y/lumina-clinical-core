@@ -322,7 +322,7 @@ def test_summary_follows_the_hospital_layout():
     assert blocks[0] == {"title": "DEPARTMENT OF OBG"}
     assert blocks[1]["id"] == [["NAME: A", "AGE: 24 years", "SEX: "], ["IP. NO: ", "UHID NO: "], ["WARD: ", "DOA: 12/11/25", "DOD: "], "HUSBAND NAME: B"]
     tables = [b["table"] for b in blocks if "table" in b]
-    assert tables == [[["DATE", "Hb(g/dL)", "WBC(T/mm\u00b3)"], ["12/11/25", "12.8", "11.9"], ["13/11/25", "11.9", ""]], [["DATE", "CREATININE(mg/dL)"], ["12/11/25", "0.5"]]]
+    assert tables == [[["DATE", "Hb(g/dL)", "WBC(T/mm\u00b3)"], ["12/11/25", "12.8", "11.9"], ["13/11/25", "11.9", ""]], [["DATE", "CREATININE(mg/dL)"], ["12/11/25", "0.5"]], [["DATE", "HBsAg"], ["12/11/25", "negative"]]]
     words = json.dumps(blocks)
     for f in facts:                                              # nothing confirmed may go missing from the page
         assert f["value"] in words, f
@@ -338,6 +338,38 @@ def test_units_are_added_only_when_certain(label, values, heading, cells):
     rows = [fact("investigations", label, v, f"{i + 1}/11/25") for i, v in enumerate(values)]
     table = next(b["table"] for b in clinical.build({}, rows, "", "H")["blocks"] if "table" in b)
     assert table[0][1] == heading and [r[1] for r in table[1:]] == cells
+
+
+def test_history_keeps_page_order_and_undated_results_go_last():
+    rows = [fact("complaints", "", "Pain abdomen since today", "19/11/26"), fact("complaints", "", "No fever"), fact("investigations", "Hb", "11"), fact("investigations", "Hb", "12", "19/11/26")]
+    assert [f["value"] for f in clinical.confirmed(rows, "complaints")] == ["Pain abdomen since today", "No fever"]
+    assert [f["value"] for f in clinical.confirmed(rows, "investigations")] == ["12", "11"]
+
+
+def tables(rows):
+    blocks = clinical.build({}, rows, "", "H")["blocks"]
+    return {blocks[i - 1]["line"][0][0] if "line" in blocks[i - 1] else "": b["table"] for i, b in enumerate(blocks) if "table" in b}
+
+
+def test_tables_are_grouped_and_in_date_order():
+    rows = [fact("investigations", *x) for x in (("Hb", "11.4 g/dL", "28/11/26"), ("Repeat Hb", "10.9 g/dL", "19.11.2026"), ("Hb", "12.9 g/dL", "19/11/2026"), ("PCV", "39.5", "19/11/26"), ("Hb", "9 g/dL", ""), ("Repeat Hb", "8 g/dL", ""),
+            ("VDRL", "NR", "19/11/26"), ("HIV", "NR", "19/11/26"), ("Urine WBC", "1-2/hpf", "19/11/26"), ("Urine pH", "6.5", "19/11/26"), ("CT", "4 min", "19/11/26"), ("BT", "2 min", "19/11/26"), ("CT", "CT brain normal", "19/11/26"))]
+    t = tables(rows)
+    assert t["INVESTIGATIONS:"] == [["DATE", "Hb(g/dL)", "PCV(%)"], ["19/11/2026", "12.9", "39.5"], ["19/11/2026 (repeat)", "10.9", ""], ["28/11/26", "11.4", ""], ["No date", "9", ""], ["Repeat, no date", "8", ""]]
+    assert t["COAGULATION"] == [["DATE", "BT(min)", "CT(min)"], ["19/11/2026", "2", "4"]] and t["SEROLOGY"][0] == ["DATE", "HIV", "VDRL"] and t["URINE ROUTINE"][1] == ["19/11/2026", "6.5", "1-2/hpf"]
+    assert "CT brain normal" in json.dumps(clinical.build({}, rows, "", "H"))
+
+
+def test_dates_without_a_year_sort_across_new_year():
+    rows = [fact("treatment", "", v, d) for v, d in (("C", "2/1"), ("Z", ""), ("A", "30/12/26"), ("B", "31/12"), ("D", "3/1/27"))]
+    assert [f["value"] for f in clinical.confirmed(rows, "treatment")] == ["A", "B", "C", "D", "Z"]
+
+
+def test_examination_is_in_the_usual_order():
+    rows = [fact("exam", k, "x") for k in ("PV", "CNS", "RS", "BP", "PA", "CVS", "Pallor", "PR", "Temperature", "Gait")]
+    lines = [b["line"][0][0] for b in clinical.build({}, rows, "", "H")["blocks"] if "line" in b]
+    assert [x for x in lines if x in ("Pallor: ", "CVS: ", "RS: ", "CNS: ", "PA: ", "PV: ", "Gait: ")] == ["Pallor: ", "CVS: ", "RS: ", "CNS: ", "PA: ", "PV: ", "Gait: "]
+    assert "Temperature: x   PR: x   BP: x" in lines
 
 
 def test_urea_nitrogen_is_not_printed_as_urea():

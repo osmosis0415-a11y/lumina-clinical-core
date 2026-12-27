@@ -131,7 +131,7 @@ for icon in man["icons"]:
     icon["src"] = "." + icon["src"]
 (out / "manifest.webmanifest").write_text(dump(man))
 sw = (ROOT / "web/sw.js").read_text()
-for a, b in (("lumina-shell-4", "lumina-pages-6"),
+for a, b in (("lumina-shell-5", "lumina-pages-7"),
              ("['/', '/app.css', '/app.js', '/hints.js', '/abbr.js', '/baloo2.woff2', '/figtree.woff2', '/icon-192.png', '/manifest.webmanifest']",
               "['', 'app.css', 'app.js', 'hints.js', 'abbr.js', 'units.js', 'baloo2.woff2', 'figtree.woff2', 'local.js', 'reader.js', 'jszip.min.js', 'icon-192.png', 'manifest.webmanifest'].map(f => new URL(f, self.registration.scope).pathname)"),
              ("Nothing from /api is ever stored.", "Clinical data is never stored here."),

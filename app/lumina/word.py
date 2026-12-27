@@ -51,7 +51,7 @@ def render(summary, approval=None, code="", uncleared=False):
     _write(s.header.paragraphs[0], [[notice, 1]], centre)
     for _ in range(3):                                          # room for the hospital's letterhead
         doc.add_paragraph()
-    for b in summary["blocks"]:
+    for b, after in zip(summary["blocks"], [*summary["blocks"][1:], {}]):
         if "title" in b:
             _write(doc.add_paragraph(), [[b["title"], 2]], centre)
         elif "id" in b:
@@ -71,7 +71,7 @@ def render(summary, approval=None, code="", uncleared=False):
         elif "gap" in b:
             doc.add_paragraph()
         else:
-            _write(doc.add_paragraph(), b["line"])
+            _write(doc.add_paragraph(), b["line"]).paragraph_format.keep_with_next = "table" in after or None      # a heading stays with its table
     if approval:
         doc.add_paragraph()
         _write(doc.add_paragraph(), [[f"Approved electronically by {approval['name']} on {approval['at']}", 1]])

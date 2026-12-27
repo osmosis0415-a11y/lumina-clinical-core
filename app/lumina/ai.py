@@ -49,11 +49,15 @@ FIRST = f"""You are transcribing one page of a handwritten hospital case sheet f
 - Set sure to false when a digit, decimal point, dose, unit or drug name could be read in more than one way, or when you used [?].
 - Keep negatives as written ("No chest pain", "NKDA").
 - One item per fact. One medicine per item, with its dose, route, frequency and duration. One test result per item, with its unit if written.
-- Leave out crossed-out writing.
+- Leave out crossed-out writing, empty form boxes, writing that shows through from the other side of the paper, and the edge of any neighbouring page.
+- A circled plus means present and a circled minus means absent: write (+) or (-) after the finding. A c with a bar above it means "with". One bracket beside several items gives each of them the same result.
+- On a drug chart give one item per medicine with its dose, route, how often and start date. Leave out the times and signatures of doses given. If the chart says HOLD or STOP, or a line is drawn through the remaining days, add that word and the date to value.
+- When a result is headed repeat, or a circled R, start its label with "Repeat". Give a date only when the page ties the result to that date.
 - Medicines ordered for home at discharge are dcmeds, not treatment. Daily progress notes, including vitals in them, are course.
 - Use stay only for age, sex, admission date and discharge date.
 - Use diagnosis for the final diagnosis, or for the only one written. Use admdx only when a separate admitting or provisional diagnosis is also written.
 - For a table of results, give one item per result, with the test's short name as label and its column or row date as date. If the unit is written beside the result or in the table's heading, put it after the number in value. Never add a unit that is not written.
+- Start the label of every urine result with "Urine", such as "Urine WBC".
 - For exam, label each item Pulse, BP, Temp, RR, SpO2, CVS, RS, CNS, PA, PV or General. For procedures, use the labels Indication, Operation and Findings.
 - Short forms are common. This list may help you recognise the letters: {SHORT}
   Write what is on the page even when it is not in the list. When the writing fits two short forms or two drug names, set sure to false.
