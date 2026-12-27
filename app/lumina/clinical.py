@@ -24,17 +24,26 @@ IDENTITY = {"name": "Patient name", "ipno": "IP number", "uhid": "UHID number", 
             "explained_to": "Summary explained to"}
 USUAL = ("dept", "chief", "consultant", "pgs", "emergency", "explained_by")      # carried over from the last case
 # Blood results are set out as dated tables. A test whose name is not here is printed on its own line, never dropped.
+# Each column is [heading, names, units]. A unit is [text, lowest, highest]: when the sheet gives bare numbers, a unit is
+# added to the heading only if every number in the column fits that unit and no other. The gaps between ranges are
+# deliberate: a number that could be read in two units gets none.
 PANELS = [
-    ["", [["Hb", ["hb", "hgb", "hemoglobin", "haemoglobin"]], ["RBC", ["rbc", "rbccount"]], ["PCV", ["pcv", "hct", "hematocrit"]],
-          ["PLT", ["plt", "platelet", "platelets", "plateletcount"]], ["WBC", ["wbc", "tlc", "tc", "totalcount", "wbccount"]],
-          ["ESR", ["esr"]]]],
-    ["RFT", [["RBS", ["rbs", "grbs"]], ["UREA", ["urea", "bloodurea", "surea", "bun"]],
-             ["CREATININE", ["creatinine", "creat", "screatinine", "scr", "serumcreatinine", "screat"]],
-             ["URIC ACID", ["uricacid", "suricacid"]], ["SODIUM", ["sodium", "na", "na+"]], ["POTASSIUM", ["potassium", "k", "k+"]],
-             ["CHLORIDE", ["chloride", "cl", "cl-"]]]],
-    ["LFT", [["TP", ["tp", "totalprotein"]], ["ALB", ["alb", "albumin"]], ["GLB", ["glb", "globulin"]], ["A:G", ["a:g", "ag", "agratio"]],
-             ["TB", ["tb", "totalbilirubin", "tbil"]], ["DB", ["db", "directbilirubin", "dbil"]], ["SGOT", ["sgot", "ast"]],
-             ["SGPT", ["sgpt", "alt"]], ["ALP", ["alp"]]]],
+    ["", [["Hb", ["hb", "hgb", "hemoglobin", "haemoglobin"], [["g/dL", 2, 25]]], ["RBC", ["rbc", "rbccount"], [["mil/cu.mm", .5, 10]]],
+          ["PCV", ["pcv", "hct", "hematocrit", "haematocrit"], [["%", 6, 75]]],
+          ["PLT", ["plt", "platelet", "platelets", "plateletcount"], [["lakh/mm\u00b3", .05, 6], ["T/mm\u00b3", 20, 2000], ["/mm\u00b3", 5000, 3000000]]],
+          ["WBC", ["wbc", "tlc", "tc", "totalcount", "wbccount"], [["T/mm\u00b3", .1, 100], ["/mm\u00b3", 500, 500000]]],
+          ["ESR", ["esr"], [["mm/hr", 0, 200]]]]],
+    ["RFT", [["RBS", ["rbs", "grbs"], [["mg/dL", 40, 1500]]], ["UREA", ["urea", "bloodurea", "surea", "serumurea"], [["mg/dL", 5, 500]]],
+             ["CREATININE", ["creatinine", "creat", "screatinine", "scr", "serumcreatinine", "screat"], [["mg/dL", .1, 25]]],
+             ["URIC ACID", ["uricacid", "suricacid"], [["mg/dL", .5, 25]]], ["SODIUM", ["sodium", "na", "na+"], [["mEq/L", 95, 190]]],
+             ["POTASSIUM", ["potassium", "k", "k+"], [["mEq/L", 1.5, 9.5]]], ["CHLORIDE", ["chloride", "cl", "cl-"], [["mEq/L", 60, 140]]]]],
+    ["LFT", [["TP", ["tp", "totalprotein"], [["g/dL", 2, 12]]], ["ALB", ["alb", "albumin"], [["g/dL", .5, 7]]], ["GLB", ["glb", "globulin"], [["g/dL", .5, 9]]],
+             ["A:G", ["a:g", "ag", "agratio"], []], ["TB", ["tb", "totalbilirubin", "tbil"], [["mg/dL", .05, 60]]],
+             ["DB", ["db", "directbilirubin", "dbil"], [["mg/dL", .01, 50]]], ["SGOT", ["sgot", "ast"], [["U/L", 1, 20000]]],
+             ["SGPT", ["sgpt", "alt"], [["U/L", 1, 20000]]], ["ALP", ["alp"], [["U/L", 5, 5000]]]]],
+    ["COAGULATION", [["PT", ["pt", "prothrombintime"], [["sec", 8, 150]]], ["INR", ["inr", "ptinr"], []], ["APTT", ["aptt"], [["sec", 15, 200]]]]],
+    ["SUGARS", [["FBS", ["fbs", "fastingbloodsugar"], [["mg/dL", 40, 1500]]], ["PPBS", ["ppbs"], [["mg/dL", 40, 1500]]], ["HbA1c", ["hba1c"], [["%", 3, 20]]]]],
+    ["THYROID", [["TSH", ["tsh"], [["\u00b5IU/mL", .001, 500]]]]],
 ]
 
 
@@ -81,14 +90,14 @@ def readings_agree(section, label, first, second):
     return _similar(" ".join(a)[:600], " ".join(b)[:600]) >= 0.6
 
 
-OWN = {"allergy", "treatment", "dcmeds"}
+OWN = {"allergy", "dcmeds"}
 
 
 def needs_own_check(fact):
     """True if a person must confirm this fact by itself.
 
-    The rest are confirmed together, but only beside the part of the page they came from, and only when two
-    independent readings agreed. Medicines and allergies always get their own check.
+    The rest are confirmed together, page by page beside the photo, and only when two independent readings agreed.
+    Allergies and the medicines the patient takes home always get their own check.
     """
     return not fact["sure"] or fact["second"] != "same" or fact["section"] in OWN
 
@@ -172,7 +181,44 @@ def _dated(f):
 
 def _test(label):
     key = re.sub(r"[^a-z0-9:+-]", "", label.lower())
-    return next(((p, c) for p, (_, cols) in enumerate(PANELS) for c, (_, names) in enumerate(cols) if key in names), None)
+    return next(((p, c) for p, (_, cols) in enumerate(PANELS) for c, (_, names, _u) in enumerate(cols) if key in names), None)
+
+
+BARE = re.compile(r"[<>]?\s*\d[\d,]*(\.\d+)?")
+
+
+def _column(title, units, values):
+    """Heading and cell texts for one test. Units move into the heading only when that is certain."""
+    parts = [re.fullmatch(r"([<>]?\s*\d[\d,]*(?:\.\d+)?)\s*([^\d\s.,/x-].*|/[a-z].*)", v.strip()) for v in values]
+    if all(parts) and len({p[2].lower() for p in parts}) == 1:             # the sheet wrote the same unit every time
+        return f"{title}({parts[0][2]})", [p[1] for p in parts]
+    if all(BARE.fullmatch(v.strip()) for v in values):
+        found = [float(numbers(v)[0]) for v in values]
+        fits = [u for u, low, high in units if all(low <= n <= high for n in found)]
+        if len(fits) == 1:
+            return f"{title}({fits[0]})", values
+    return title, values
+
+
+def _vital(f):
+    """Adds the usual unit to a vital sign written as a bare number."""
+    value, label = f["value"].strip(), norm(f["label"])
+    unit = ""
+    if re.fullmatch(r"\d{2,3}\s*/\s*\d{2,3}", value) and label.startswith("bp"):
+        unit = " mmHg"
+    elif re.fullmatch(r"\d{1,3}(\.\d+)?", value):
+        n = float(value)
+        if re.match(r"(pulse|pr|hr)\b", label) and 20 <= n <= 260:
+            unit = " bpm"
+        elif re.match(r"rr\b", label) and 4 <= n <= 90:
+            unit = " cpm"
+        elif label.startswith("spo2") and 30 <= n <= 100:
+            unit = "%"
+        elif re.match(r"temp", label) and (90 <= n <= 110 or 30 <= n <= 44):
+            unit = " \u00b0F" if n >= 90 else " \u00b0C"
+        elif label.startswith("grbs") and 40 <= n <= 1500:
+            unit = " mg/dL"
+    return f | {"value": value + unit}
 
 
 def _results(rows):
@@ -187,11 +233,15 @@ def _results(rows):
         else:
             rest.append({"line": [[(f"{f['date']} " if f["date"] else "") + _line(f), 1]]})
     for p in sorted(grids):
-        used = sorted({c for row in grids[p].values() for c in row})
+        days, columns = grids[p], []
+        for c in sorted({c for row in days.values() for c in row}):
+            title, _, units = PANELS[p][1][c]
+            head, texts = _column(title, units, [v for row in days.values() for v in row.get(c, [])])
+            left = iter(texts)
+            columns.append([head] + [" / ".join(next(left) for _ in row.get(c, [])) for row in days.values()])
         if PANELS[p][0]:
             out += [{"gap": 1}, {"line": [[PANELS[p][0], 1]]}]
-        out.append({"table": [["DATE"] + [PANELS[p][1][c][0] for c in used]] + [
-            [day] + [" / ".join(row.get(c, [])) for c in used] for day, row in grids[p].items()]})
+        out.append({"table": [list(r) for r in zip(["DATE", *days], *columns)]})
     return out + ([{"gap": 1}] if grids else []) + rest
 
 
@@ -245,7 +295,7 @@ def build(identity, facts, course, hospital):
     if exam:
         out.append({"line": [["ON EXAMINATION: ", 1], [" ".join(f["value"] for f in general), 0]]})
         if vital:
-            out.append({"line": [["   ".join(_dated(f) for f in vital), 1]]})
+            out.append({"line": [["   ".join(_dated(_vital(f)) for f in vital), 1]]})
         out.extend({"line": [[f"{f['label']}: ", 1], [(f"{f['date']}: " if f["date"] else "") + f["value"], 0]]}
                    for f in exam if f not in vital and f not in general)
     tests = confirmed(facts, "investigations")

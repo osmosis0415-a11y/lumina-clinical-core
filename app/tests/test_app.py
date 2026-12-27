@@ -80,12 +80,18 @@ def test_two_people_editing_one_fact(world):
         assert db.scalar(select(FactEvent).where(FactEvent.fact_id == f["id"])).user_id == "a-resident"
 
 
-def test_confirming_together_refuses_medicines_allergies_and_doubts(world):
+def test_ward_medicines_need_two_equal_readings_to_be_confirmed_together():
+    f = {"sure": True, "second": "same", "section": "treatment"}
+    assert not clinical.needs_own_check(f)
+    assert all(clinical.needs_own_check(f | x) for x in ({"sure": False}, {"second": "differs"}, {"second": "none"}, {"second": "only"}, {"section": "dcmeds"}, {"section": "allergy"}))
+
+
+def test_confirming_together_refuses_home_medicines_allergies_and_doubts(world):
     r = world.client("a-resident")
     case = world.read_case(r)
     facts = r.get(f"/api/cases/{case}").json()["facts"]
     risky = {f["label"] for f in facts if f["own_check"]}
-    assert risky == {"Allergy", "Ceftriaxone", "Cefixime"}
+    assert risky == {"Allergy", "Ceftriaxone", "Cefixime"}          # the two readings of ceftriaxone differ
     ref = lambda fs: {"facts": [{"id": f["id"], "ver": f["ver"]} for f in fs]}
     assert r.post(f"/api/cases/{case}/confirm", json=ref(facts)).status_code == 422
     assert all(f["state"] == "todo" for f in r.get(f"/api/cases/{case}").json()["facts"])      # all or nothing
@@ -316,10 +322,27 @@ def test_summary_follows_the_hospital_layout():
     assert blocks[0] == {"title": "DEPARTMENT OF OBG"}
     assert blocks[1]["id"] == [["NAME: A", "AGE: 24 years", "SEX: "], ["IP. NO: ", "UHID NO: "], ["WARD: ", "DOA: 12/11/25", "DOD: "], "HUSBAND NAME: B"]
     tables = [b["table"] for b in blocks if "table" in b]
-    assert tables == [[["DATE", "Hb", "WBC"], ["12/11/25", "12.8", "11.9"], ["13/11/25", "11.9", ""]], [["DATE", "CREATININE"], ["12/11/25", "0.5"]]]
+    assert tables == [[["DATE", "Hb(g/dL)", "WBC(T/mm\u00b3)"], ["12/11/25", "12.8", "11.9"], ["13/11/25", "11.9", ""]], [["DATE", "CREATININE(mg/dL)"], ["12/11/25", "0.5"]]]
     words = json.dumps(blocks)
     for f in facts:                                              # nothing confirmed may go missing from the page
         assert f["value"] in words, f
+
+
+@pytest.mark.parametrize("label,values,heading,cells", [
+    ("Hb", ["12.8", "11.9"], "Hb(g/dL)", ["12.8", "11.9"]), ("Hb", ["128"], "Hb", ["128"]),                   # g/L, so no unit is guessed
+    ("TLC", ["16,200"], "WBC(/mm\u00b3)", ["16,200"]), ("WBC", ["11.99"], "WBC(T/mm\u00b3)", ["11.99"]), ("TLC", ["11.9", "16,200"], "WBC", ["11.9", "16,200"]),
+    ("Platelets", ["277"], "PLT(T/mm\u00b3)", ["277"]), ("Platelets", ["1,50,000"], "PLT(/mm\u00b3)", ["1,50,000"]), ("Platelets", ["2.5"], "PLT(lakh/mm\u00b3)", ["2.5"]), ("Platelets", ["8"], "PLT", ["8"]),
+    ("Hb", ["12.8 g/dL", "11.9 g/dl"], "Hb(g/dL)", ["12.8", "11.9"]), ("Hb", ["12.8 g/dL", "11.9"], "Hb", ["12.8 g/dL", "11.9"]), ("Hb", ["not done"], "Hb", ["not done"]),
+    ("RBS", ["6.1"], "RBS", ["6.1"]), ("Creatinine", ["88"], "CREATININE", ["88"]), ("Creatinine", ["0.6 mg%"], "CREATININE(mg%)", ["0.6"])])
+def test_units_are_added_only_when_certain(label, values, heading, cells):
+    rows = [fact("investigations", label, v, f"{i + 1}/11/25") for i, v in enumerate(values)]
+    table = next(b["table"] for b in clinical.build({}, rows, "", "H")["blocks"] if "table" in b)
+    assert table[0][1] == heading and [r[1] for r in table[1:]] == cells
+
+
+def test_urea_nitrogen_is_not_printed_as_urea():
+    words = json.dumps(clinical.build({}, [fact("investigations", "BUN", "14")], "", "H"))
+    assert "BUN: 14" in words and "UREA" not in words
 
 
 def test_provider_request_and_errors():

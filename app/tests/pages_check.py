@@ -166,6 +166,21 @@ with sync_playwright() as p:
     assert not any(w in raw for w in ("Person", "Ceftriaxone", "sk-ant", "City Hospital", "JFIF")), "stored in clear"
     g.click("[data-a=home]")
     g.click("text=Settings")
+    old = Document()                                          # a unit read from an earlier summary
+    for x in ("DEPARTMENT OF SURGERY", "NAME: OLD PATIENT", "ADMITTING UNIT CHIEF: DR UNIT", "ADMITTING CONSULTANT: DR X/DR Y", "FOLLOW UP: REVIEW ON MONDAY"):
+        old.add_paragraph(x)
+    old.save(out / "old.docx")
+    g.set_input_files("#uw", out / "old.docx")
+    g.wait_for_selector("text=Taken from your file")
+    assert g.input_value("[data-u=chief]") == "DR UNIT" and "OLD PATIENT" not in g.inner_html("dialog")
+    g.screenshot(path=out / "p8.png")
+    g.click("text=Save unit")
+    g.wait_for_selector("text=Unit saved.")
+    g.screenshot(path=out / "p9.png", full_page=True)
+    print("score:", g.inner_text("#score"))
+    g.click("text=Look up a short form")
+    g.fill("#ab", "n.v.b.s")
+    assert "normal vesicular breath sounds" in g.inner_text("#abo")
     with g.expect_download() as d:
         g.click("text=Save a backup file")
     d.value.save_as(out / "backup.json")
@@ -217,6 +232,12 @@ with sync_playwright() as p:
     g.click("text=Check the facts", timeout=60000)
     assert check_all(g) < 15
     assert "DEPARTMENT OF OBG" in g.inner_text(".paper")
+    g.click("#d-team summary")
+    g.click("[data-a=unit]")
+    g.wait_for_selector(".paper >> text=DEPARTMENT OF SURGERY")
+    g.wait_for_selector(".paper >> text=SIGNATURE OF UNIT CHIEF: DR UNIT")
+    assert g.locator("[data-a=usual]:has-text('REVIEW ON MONDAY')").count() == 1
+    print("after restore:", g.evaluate("document.documentElement.scrollWidth"))
     g.click("#d-more summary")
     with g.expect_download() as d:
         g.click("text=Download draft")

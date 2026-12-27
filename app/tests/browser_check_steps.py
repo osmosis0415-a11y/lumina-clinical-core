@@ -12,7 +12,7 @@ def check_all(g, picture=None):
             g.wait_for_timeout(400)
             g.screenshot(path=picture)
             picture = None
-        for button in ("[data-a=alt]", ".r.ask [data-a=ok]", "[data-a=match]:enabled", ".go [data-k=summary]"):
+        for button in ("[data-a=alt]", ".r.ask:not(:has(.pair)) [data-a=ok]", "[data-a=match]", ".go [data-k=summary]"):
             if g.locator(button).count():
                 g.locator(button).first.click()
                 taps += 1

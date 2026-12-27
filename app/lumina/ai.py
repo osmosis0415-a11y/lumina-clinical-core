@@ -1,6 +1,8 @@
 """The only place that talks to an AI provider. Every answer is treated as unverified."""
 import base64
 import json
+import re
+from pathlib import Path
 
 import httpx
 
@@ -38,6 +40,10 @@ Copy exactly what is written. Keep abbreviations, units and spelling. Do not exp
 Never guess. Put [?] in place of anything you cannot read.
 Do not output the patient's name, phone, address, or any hospital or ID number."""
 
+# short forms only, without meanings: they help the reader recognise letters, and the record keeps what is written
+_list = re.search(r"LIST = `(.*?)`", (Path(__file__).resolve().parent.parent / "web/abbr.js").read_text(encoding="utf-8"), re.S)[1]
+SHORT = " ".join(dict.fromkeys(re.match(r"[~!]*(.+?)(?:@[mleod])?\??=", e.strip())[1].replace(" ", "") for e in re.split(r";\s*|\n", _list.strip())))
+
 FIRST = f"""You are transcribing one page of a handwritten hospital case sheet from India.
 {RULES}
 - Set sure to false when a digit, decimal point, dose, unit or drug name could be read in more than one way, or when you used [?].
@@ -47,8 +53,10 @@ FIRST = f"""You are transcribing one page of a handwritten hospital case sheet f
 - Medicines ordered for home at discharge are dcmeds, not treatment. Daily progress notes, including vitals in them, are course.
 - Use stay only for age, sex, admission date and discharge date.
 - Use diagnosis for the final diagnosis, or for the only one written. Use admdx only when a separate admitting or provisional diagnosis is also written.
-- For a table of results, give one item per result, with the test's short name as label and its column or row date as date.
+- For a table of results, give one item per result, with the test's short name as label and its column or row date as date. If the unit is written beside the result or in the table's heading, put it after the number in value. Never add a unit that is not written.
 - For exam, label each item Pulse, BP, Temp, RR, SpO2, CVS, RS, CNS, PA, PV or General. For procedures, use the labels Indication, Operation and Findings.
+- Short forms are common. This list may help you recognise the letters: {SHORT}
+  Write what is on the page even when it is not in the list. When the writing fits two short forms or two drug names, set sure to false.
 - label is a short name such as "Hb". date is the date written on the page for that item, exactly as written, or null.
 - where says where the item is without revealing its value, such as "treatment list, line 2". part is 1, 2 or 3 for the top, middle or bottom of the page.
 Sections: {", ".join(f"{k} ({v})" for k, v in SECTIONS.items())}.

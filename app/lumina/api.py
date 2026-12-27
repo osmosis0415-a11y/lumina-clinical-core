@@ -510,7 +510,7 @@ def create_app(settings=None, provider=None, sessions=None):
             if f.ver != ref.ver or f.state != "todo":
                 fail(409, "Something changed. The latest version is now shown.")
             if fact_out(f)["own_check"]:
-                fail(422, "Medicines, allergies and doubtful readings are checked one at a time.")
+                fail(422, "Allergies, discharge medicines and doubtful readings are checked one at a time.")
             change(db, user, f, "ok")
         touch(case)
         db.flush()

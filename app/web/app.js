@@ -1,4 +1,5 @@
 import {hints} from './hints.js';
+import {find, meanings} from './abbr.js';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const main = $('#main'), dlg = $('#dlg');
@@ -174,21 +175,24 @@ const hide = (blob, i, n) => new Promise(async done => {
   paint(); dlg.showModal();
 });
 
-/* ---- check: one part of a page at a time, beside its photo */
+/* ---- check: one page at a time, each fact under the part of the photo it came from */
 let step = null; const editing = new Set();
-const groups = () => c.pages.flatMap(p => [1, 2, 3, 0].map(part => ({key: p.id + part, p, part, facts: c.facts.filter(f => f.page === p.id && f.part === part)})).filter(g => g.facts.length));
+const groups = () => c.pages.map(p => { const parts = [1, 2, 3, 0].map(part => ({part, facts: c.facts.filter(f => f.page === p.id && f.part === part)})).filter(g => g.facts.length); return {key: p.id, p, parts, facts: parts.flatMap(g => g.facts)}; }).filter(g => g.facts.length);
 const isTodo = f => f.state === 'todo';
 let notes = [];                       // what the second look found, worked out again at every draw
 const noted = f => notes.filter(n => n.ids.includes(f.id));
 const needs = f => f.own_check || noted(f).length > 0;
-const look = f => noted(f).map(n => `<p class="look">${esc(n.text)}</p>`).join('');
+const gloss = f => { const m = isTodo(f) ? meanings(f) : []; return m.length ? `<p class="means">${m.map(m => `<b>${esc(m.short)}</b> ${m.open ? 'could be' : ':'} ${esc(m.means)}`.replace('</b> :', '</b>:')).join('. ')}</p>` : ''; };
+const lookup = () => '<details id="d-abbr"><summary>Look up a short form</summary><input id="ab" maxlength="30" autocomplete="off" autocapitalize="characters" placeholder="For example NVBS" aria-label="Short form"><p id="abo" class="gap" role="status"></p></details>';
+document.addEventListener('input', e => { if (e.target.id !== 'ab') return; const all = e.target.value.trim() ? find(e.target.value) : []; $('#abo').textContent = all.length ? [...new Set(all.map(m => m.means.split(' / ').join(', or ')))].join('; ') : e.target.value.trim().length > 1 ? 'Not in the list. Ask the person who wrote it.' : ''; });
+const look = f => noted(f).map(n => `<p class="look">${esc(n.text)}</p>${n.fix && c.status === 'open' ? `<button data-a="fix" data-i="${f.id}" data-k="${esc(n.fix)}">Write “${esc(n.fix)}”</button>` : ''}`).join('');
 function row(f) {
   const lock = c.status !== 'open', torn = f.value.includes('[?]'), name = `<b>${esc(f.label) || SECTIONS[f.section]}</b>${f.date ? ` <span class="soft">${esc(f.date)}</span>` : ''}`, b = (a, t, k = '') => `<button class="${k}" data-a="${a}" data-i="${f.id}">${t}</button>`;
   if (!lock && (editing.has(f.id) || (isTodo(f) && torn))) return `<div class="r edit"><div>${name}${torn ? ' <span class="tag">Hard to read</span>' : ''}<textarea rows="1" data-v="${f.id}" aria-label="${esc(f.label)}">${esc(typed.get(f.id) ?? f.value)}</textarea><div class="row">${b('save', 'Save', 'pri')}${b('no', 'Remove')}${editing.has(f.id) ? b('stop', 'Cancel', 'bare') : ''}</div></div></div>`;
   if (f.state === 'no') return `<div class="r no"><div><s>${esc(f.label)} ${esc(f.value)}</s></div>${lock ? '' : b('undo', 'Put back', 'bare')}</div>`;
-  if (isTodo(f) && f.second === 'differs' && f.alt) return `<div class="r ask"><div>${name} <span class="tag bad">Two readings differ</span><p>Which one matches the photo?</p><div class="pair">${b('ok', esc(f.value))}${b('alt', esc(f.alt))}</div>${look(f)}${b('edit', 'Neither, I’ll type it', 'bare')}</div></div>`;
+  if (isTodo(f) && f.second === 'differs' && f.alt) return `<div class="r ask"><div>${name} <span class="tag bad">Two readings differ</span><p>Which one matches the photo?</p><div class="pair">${b('ok', esc(f.value))}${b('alt', esc(f.alt))}</div>${gloss(f)}${look(f)}${b('edit', 'Neither, I’ll type it', 'bare')}</div></div>`;
   const own = isTodo(f) && needs(f), tag = !isTodo(f) ? '' : f.second === 'differs' ? 'Second reading could not find this' : f.second === 'only' ? 'Seen only on second reading' : !f.sure ? 'Hard to read' : f.second === 'none' ? 'Read once only' : '';
-  return `<div class="r ${own ? 'ask' : f.state}"><div>${name}${tag ? ` <span class="tag">${tag}</span>` : ''}<br>${esc(f.value)}${look(f)}</div>${lock ? '' : `<div class="acts">${own ? b('ok', 'Correct', 'pri') : f.state === 'ok' ? '<span class="done" role="img" aria-label="Checked">✓</span>' : ''}${b('edit', 'Edit', 'bare')}</div>`}</div>`;
+  return `<div class="r ${own ? 'ask' : f.state}"><div>${name}${tag ? ` <span class="tag">${tag}</span>` : ''}<br>${esc(f.value)}${gloss(f)}${look(f)}</div>${lock ? '' : `<div class="acts">${own ? b('ok', 'Correct', 'pri') : f.state === 'ok' ? '<span class="done" role="img" aria-label="Checked">✓</span>' : ''}${b('edit', 'Edit', 'bare')}</div>`}</div>`;
 }
 const mix = () => c.different_patients ? '<div class="note err"><b>These pages may belong to different patients.</b> The initials, age or sex are not the same on every page.<div class="row"><button data-a="same">I checked: same patient</button></div></div>' : '';
 function check() {
@@ -203,11 +207,11 @@ function check() {
   }
   step = g.key;
   const mine = g.facts.filter(f => isTodo(f) && (needs(f) || editing.has(f.id))).length, rest = g.facts.filter(f => isTodo(f) && !needs(f)).length, i = gs.indexOf(g);
-  main.innerHTML = `<p class="soft" role="status">Page ${g.p.n}${g.part ? ', ' + ['', 'top', 'middle', 'bottom'][g.part] : ''}. ${left.length} part${left.length === 1 ? '' : 's'} left${pending() ? ', more being read' : ''}</p><progress max="${gs.length}" value="${gs.length - left.length}" aria-label="Parts checked"></progress>${mix()}
-  <div class="shot">${shot(g.p, g.part)}</div>
-  ${g.facts.map(row).join('')}
-  <div class="row"><button class="bare" data-a="more">Add something missing</button>${i ? `<button class="bare" data-a="step" data-k="${gs[i - 1].key}">Previous part</button>` : ''}</div>
-  <div class="go"><button class="pri" data-a="match" ${mine ? 'disabled' : ''}>${mine ? `Check the ${mine > 1 ? mine + ' ' : ''}marked item${mine > 1 ? 's' : ''} first` : rest ? `${rest === g.facts.length ? 'All' : 'The rest'} match${rest === 1 && rest !== g.facts.length ? 'es' : ''} the photo` : 'Next'}</button></div>`;
+  const drugs = g.facts.filter(f => isTodo(f) && !needs(f) && f.section === 'treatment').length;
+  main.innerHTML = `<p class="soft" role="status">Page ${g.p.n}. ${left.length} page${left.length === 1 ? '' : 's'} left${pending() ? ', more being read' : ''}</p><progress max="${gs.length}" value="${gs.length - left.length}" aria-label="Pages checked"></progress>${mix()}
+  ${g.parts.map(x => `<section><div class="shot">${shot(g.p, x.part)}</div>${x.facts.map(row).join('')}</section>`).join('')}
+  <div class="row"><button class="bare" data-a="more">Add something missing</button>${i ? `<button class="bare" data-a="step" data-k="${gs[i - 1].key}">Previous page</button>` : ''}</div>${lookup()}
+  <div class="go">${mine ? `<button class="pri" data-a="jump">Show the ${mine > 1 ? `next of ${mine} marked items` : 'marked item'}</button>` : `<button class="pri" data-a="match">${rest ? `${rest === g.facts.length ? 'All' : 'The other'} ${rest} ${rest === 1 ? 'matches' : 'match'} the photo${drugs ? `, with ${drugs} medicine${drugs > 1 ? 's' : ''}` : ''}` : 'Next'}</button>`}</div>`;
 }
 const setFact = (id, state, value) => act(async () => {
   const f = c.facts.find(f => f.id === id);
@@ -250,6 +254,9 @@ function paper(b) {
   const [l, m, r, g] = b.id;
   return `<table>${l.map((v, i) => `<tr><th>${esc(v)}</th>${i ? '' : `<th rowspan="3">${m.map(esc).join('<br>')}</th>`}<th>${esc(r[i])}</th></tr>`).join('')}${g ? `<tr><th colspan="3">${esc(g)}</th></tr>` : ''}</table>`;
 }
+const routine = u => ['advice', 'followup'].includes(u.section);
+/* medicines given by mouth or on the skin in the ward, without their ward dates and durations */
+const wardMeds = () => [...new Set(c.facts.filter(f => f.section === 'treatment' && f.state === 'ok').map(f => (/^(tab|cap|syp|syr|susp|oint|cream|gel|drops|t\.|c\.)/i.test(f.value) ? f.value : `${f.label} ${f.value}`).trim()).filter(v => /\b(tab|tablet|cap|capsule|syp|syr|syrup|susp|oint|ointment|cream|gel|drops|sachet|po|p\/o)\b/i.test(v) && !/\b(inj|iv|im|infusion|stat)\b/i.test(v)).map(v => v.replace(/\s*(?:x|for|×)\s*\d+\s*(?:days?|d|weeks?|wks?|\/7)\b\.?/i, '').trim()))];
 function summary() {
   const edit = c.status === 'open', s = c.summary, a = c.accuracy, right = a.checked - a.corrected - a.removed, left = c.facts.filter(isTodo).length, kept = [...main.querySelectorAll('details[open]')].map(d => d.id);
   const other = c.blockers.filter(b => !b.includes(': not found.') && !b.includes('not checked yet') && !b.startsWith('No case sheet')), stop = c.blockers.length > 0;
@@ -257,10 +264,10 @@ function summary() {
   ${c.note ? `<div class="note"><b>To change:</b> ${esc(c.note)}</div>` : ''}
   ${edit && (left || !c.facts.length) ? `<div class="note err">${left ? `${left} fact${left > 1 ? 's' : ''} still to check.` : 'No facts yet.'}<div class="row"><button data-a="go" data-k="${left || !me.reader ? 'check' : 'photos'}">${left ? 'Continue checking' : me.reader ? 'Add photos' : 'Type the facts'}</button></div></div>` : ''}
   ${edit && other.length ? `<div class="note err"><ul>${other.map(b => `<li>${esc(b)}</li>`).join('')}</ul><div class="row">${c.pages.some(p => p.status !== 'done') && me.reader ? '<button data-a="go" data-k="photos">Go to photos</button>' : '<button data-a="go" data-k="check">Open the facts</button>'}</div></div>` : ''}
-  ${edit && c.facts.length && !left && c.missing.length ? `<div class="note"><b>Not found in the case sheet</b><div class="row">${c.missing.map(k => `<button data-a="more" data-k="${k}">Add ${SECTIONS[k].toLowerCase()}</button>`).join('')}</div><div class="row"><button class="pri" data-a="none">None of these are in the sheet</button></div></div>` : ''}
+  ${edit && c.facts.length && !left && c.missing.length ? `<div class="note"><b>Not found in the case sheet</b><div class="row">${c.missing.map(k => `<button data-a="more" data-k="${k}">Add ${SECTIONS[k].toLowerCase()}</button>`).join('')}${c.missing.includes('dcmeds') && wardMeds().length ? '<button data-a="home2">Pick from the ward medicines</button>' : ''}</div><div class="row"><button class="pri" data-a="none">None of these are in the sheet</button></div></div>` : ''}
   ${notes.length ? `<div class="note"><h3>Worth a second look</h3><ul>${notes.map(n => { const f = c.facts.find(f => f.id === n.ids[0]); return `<li>${f ? `<b>${esc(f.label || f.value)}:</b> ` : ''}${esc(n.text)}</li>`; }).join('')}</ul><p class="soft gap">Automatic checks. They can be wrong, and they don’t catch everything.</p>${edit ? '<div class="row"><button data-a="go" data-k="check">Open the facts</button></div>' : ''}</div>` : ''}
-  ${edit && !left && c.usual?.length ? `<div class="note plain"><h3>Your usual lines</h3><p class="soft">Tap one only if it applies to this patient.</p><div class="chips">${c.usual.map((u, i) => `<button data-a="usual" data-i="${i}">${esc(u.value)}</button>`).join('')}</div></div>` : ''}
-  ${edit ? `<div class="form two">${fields(PATIENT)}</div><details id="d-team" ${c.identity.dept ? '' : 'open'}><summary>Department and doctors${c.identity.dept ? ': ' + esc(c.identity.dept) : ''}</summary><p class="soft">Filled in again for you on the next case.</p><div class="form two">${fields(TEAM)}</div></details>` : ''}
+  ${edit && !left && c.usual?.length ? `<div class="note plain"><h3>Your usual lines</h3><p class="soft">Tap one only if it applies to this patient.</p><div class="chips">${c.usual.map((u, i) => `<button data-a="usual" data-i="${i}">${esc(u.value)}</button>`).join('')}</div>${c.usual.filter(routine).length > 1 ? `<div class="row"><button data-a="usuals">Add all ${c.usual.filter(routine).length} advice and follow-up lines</button></div>` : ''}</div>` : ''}
+  ${edit ? `<div class="form two">${fields(PATIENT)}</div><details id="d-team" ${c.identity.dept ? '' : 'open'}><summary>Department and doctors${c.identity.dept ? ': ' + esc(c.identity.dept) : ''}</summary>${me.units?.length ? `<div class="chips">${me.units.map((u, i) => `<button data-a="unit" data-i="${i}">${esc(u.title)}</button>`).join('')}</div>` : ''}<p class="soft gap">Filled in again for you on the next case.${me.device ? ' Save your units in Settings to switch with one tap.' : ''}</p><div class="form two">${fields(TEAM)}</div></details>` : ''}
   <div class="paper">${s.blocks.map(paper).join('')}</div>
   ${edit ? `<details id="d-course"><summary>Write the hospital course as a paragraph</summary><p class="soft">Left empty, the summary lists the course notes by date.</p><textarea id="course" class="gap" rows="6" maxlength="6000" aria-label="Hospital course">${esc(c.course)}</textarea>${me.reader ? '<div class="row"><button data-a="write">Write it from confirmed facts</button></div>' : ''}</details>` : ''}
   <details id="d-more"><summary>More</summary>${a.checked ? `<p><b>Reading accuracy:</b> ${right} of ${a.checked} checked facts were right first time (${Math.round(100 * right / a.checked)}%). ${a.corrected} corrected, ${a.removed} removed, ${a.added} added.${a.corrected ? ` The app had flagged ${a.corrected_flagged} of the ${a.corrected} corrected.` : ''}</p>` : ''}<div class="row">${edit && !stop ? '<button data-a="word">Download draft</button>' : ''}${edit && c.owner ? '<button data-a="del">Delete this case</button>' : ''}</div></details>
@@ -303,10 +310,14 @@ const DO = {
   go: d => running.then(() => act(async () => { await saving; await saveTyped(); view = d.k; step = null; editing.clear(); draw(); scrollTo(0, 0); })),
   read: (d, b) => act(async () => { await api('POST', `/cases/${c.id}/read`); await refresh(); }, b),
   drop: d => ask(`<h3>Remove this page?</h3><p>Its photo and every fact read from it will be deleted.</p><div class="row"><button class="pri">Remove</button>${NO}</div>`, async () => { await api('DELETE', '/pages/' + d.i); await refresh(); }),
-  ok: d => setFact(d.i, 'ok'), alt: d => setFact(d.i, 'ok', c.facts.find(f => f.id === d.i).alt), no: d => setFact(d.i, 'no'), undo: d => setFact(d.i, 'todo'),
+  ok: d => setFact(d.i, 'ok'), fix: d => setFact(d.i, 'ok', d.k), alt: d => setFact(d.i, 'ok', c.facts.find(f => f.id === d.i).alt), no: d => setFact(d.i, 'no'), undo: d => setFact(d.i, 'todo'),
   save: d => setFact(d.i, 'ok', $(`[data-v="${d.i}"]`).value), edit: d => { editing.add(d.i); redraw(); $(`[data-v="${d.i}"]`).focus(); }, stop: d => { typed.delete(d.i); editing.delete(d.i); redraw(); },
+  unit: d => saving.then(() => act(async () => { const u = me.units[d.i]; c = await api('PATCH', '/cases/' + c.id, {identity: {...c.identity, ...Object.fromEntries(Object.keys(TEAM).map(k => [k, u[k] || '']))}}); redraw(); })),
+  usuals: () => act(async () => { for (const u of c.usual.filter(routine)) c = await api('POST', `/cases/${c.id}/facts`, {section: u.section, label: '', value: u.value, date: ''}); redraw(); }),
+  home2: () => ask(`<h3>Which go home with the patient?</h3><p class="soft">From the confirmed ward medicines. Tick only what the doctor is continuing. How long to take each is left out, so add it.</p>${wardMeds().map((v, i) => `<div class="pickmed"><input type="checkbox" id="m${i}" aria-label="Continue ${esc(v)}"><input value="${esc(v)}" maxlength="500" aria-label="Medicine as it will be printed"></div>`).join('')}<div class="row"><button class="pri">Add the ticked ones</button>${NO}</div>`, async () => { for (const r of dlg.querySelectorAll('.pickmed')) if (r.children[0].checked && r.children[1].value.trim()) c = await api('POST', `/cases/${c.id}/facts`, {section: 'dcmeds', label: '', value: r.children[1].value.trim(), date: ''}); redraw(); }),
   usual: d => act(async () => { const u = c.usual[d.i]; c = await api('POST', `/cases/${c.id}/facts`, {section: u.section, label: '', value: u.value, date: ''}); redraw(); }),
   today: () => { const d = new Date(), i = $('[data-id=dod]'); i.value = [d.getDate(), d.getMonth() + 1, d.getFullYear() % 100].map(n => String(n).padStart(2, '0')).join('/'); i.onchange(); },
+  jump: () => { const r = main.querySelector('.r.ask, .r.edit'), s = r?.closest('section')?.querySelector('.shot'); if (r) scrollTo({top: r.getBoundingClientRect().top + scrollY - (s ? s.offsetHeight : 0) - 12, behavior: 'smooth'}); },
   match, step: d => { step = d.k; editing.clear(); draw(); scrollTo(0, 0); }, more: d => addBox(d.k),
   same: () => act(async () => { c = await api('PATCH', '/cases/' + c.id, {same_patient: true}); draw(); }),
   none: () => act(async () => { c = await api('PATCH', '/cases/' + c.id, {none: [...c.none, ...c.missing]}); redraw(); }),

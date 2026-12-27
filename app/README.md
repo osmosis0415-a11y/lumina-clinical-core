@@ -49,7 +49,7 @@ Open `https://your-domain`, sign in as the administrator and add residents and c
 ## What protects patients
 
 - The second reading never sees the first one's values. Differences in a number, unit, dose frequency, negative or drug name are flagged beside the photo.
-- Facts are confirmed beside the part of the page they came from. Medicines, allergies and any reading that is doubtful or differs are confirmed one at a time; the rest of that part can be confirmed together.
+- Facts are confirmed page by page, each under the part of the photo it came from. Allergies, discharge medicines, anything flagged and any reading that is doubtful or differs are confirmed one at a time. The rest of the page, including ward medicines on which both readings agree, is confirmed with one tap.
 - Nothing downloads until every fact is checked. Only the chosen consultant can approve, with their password. Any later change cancels the approval.
 - The summary is built by code from confirmed facts. AI can suggest only the hospital-course paragraph, which a person must accept.
 
