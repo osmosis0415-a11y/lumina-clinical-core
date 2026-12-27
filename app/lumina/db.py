@@ -161,7 +161,8 @@ class Audit(Base):
 
 def make_engine(url):
     if not url.startswith("sqlite"):
-        return create_engine(url, pool_pre_ping=True, pool_size=10)
+        # no server-side prepared statements, so pooled addresses (as Neon gives out) work
+        return create_engine(url, pool_pre_ping=True, pool_size=5, pool_recycle=240, connect_args={"prepare_threshold": None})
     engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 20})
 
     @event.listens_for(engine, "connect")

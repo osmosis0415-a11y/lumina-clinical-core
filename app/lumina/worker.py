@@ -158,6 +158,8 @@ def main():
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings, stop = config.from_env(), threading.Event()
+    if not settings.reader:
+        raise SystemExit("ANTHROPIC_API_KEY is missing, so no page can be read")
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
     Worker(settings, make_sessions(make_engine(settings.database_url))).run(stop)

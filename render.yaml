@@ -1,26 +1,18 @@
-# One web service (it also reads pages in the background) and one database. Both are paid plans.
-databases:
-  - name: lumina-db
-    plan: 0.1c-256mb
-    region: singapore
-    postgresMajorVersion: "16"
-    diskSizeGB: 5
-    ipAllowList: []            # reachable only from the app
+# Free setup: one web service here, and a free database from neon.com. Sleeps when nobody is using it.
 services:
   - type: web
-    name: lumina
+    name: lumina-clinical
     runtime: docker
-    plan: 0.5c-512mb
+    plan: free
     region: singapore
     rootDir: app
     dockerCommand: sh -c "alembic upgrade head && exec uvicorn lumina.serve:app --host 0.0.0.0 --port $PORT --no-access-log"
     healthCheckPath: /api/health
     autoDeployTrigger: "off"
     envVars:
-      - {key: DATABASE_URL, fromDatabase: {name: lumina-db, property: connectionString}}
+      - {key: DATABASE_URL, sync: false}          # Neon connection string
+      - {key: ANTHROPIC_API_KEY, sync: false}     # or the word later
       - {key: LUMINA_DATA_KEYS, generateValue: true}
       - {key: LUMINA_AUDIT_KEY, generateValue: true}
       - {key: LUMINA_SETUP_CODE, generateValue: true}
       - {key: LUMINA_WORKER_INSIDE, value: "1"}
-      - {key: ANTHROPIC_API_KEY, sync: false}
-      - {key: LUMINA_HOSPITAL_APPROVAL, sync: false}

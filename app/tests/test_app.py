@@ -318,10 +318,13 @@ def test_provider_request_and_errors():
 
 
 def test_app_refuses_to_start_without_real_services(monkeypatch):
-    env = {"LUMINA_DATA_KEYS": "k", "LUMINA_AUDIT_KEY": "a" * 40, "ANTHROPIC_API_KEY": "k", "DATABASE_URL": "postgresql+psycopg://x/y"}
+    env = {"LUMINA_DATA_KEYS": "k", "LUMINA_AUDIT_KEY": "a" * 40, "DATABASE_URL": "postgresql+psycopg://x/y"}
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     assert config.from_env().cookie_secure and not config.from_env().cleared
+    assert not config.from_env().reader
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k" * 30)
+    assert config.from_env().reader
     monkeypatch.setenv("LUMINA_HOSPITAL_APPROVAL", "MS office letter 12/2027")
     assert config.from_env().cleared
     for k in env:
@@ -393,3 +396,19 @@ def test_keys_generated_by_a_host_work(monkeypatch):
     monkeypatch.setenv("LUMINA_DATA_KEYS", base64.b64encode(b"\xfb\xff" * 16).decode())
     vault = Vault(config.from_env().data_keys)
     assert vault.open(vault.seal("x")) == "x"
+
+
+def test_works_by_hand_until_a_key_is_added(world):
+    from dataclasses import replace
+    from fastapi.testclient import TestClient
+    from lumina.api import create_app
+    c = TestClient(create_app(replace(world.settings, anthropic_key="later"), sessions=world.sessions), headers={"x-lumina": "1"})
+    assert not c.post("/api/login", json={"username": "a-resident", "password": PW}).json()["reader"]
+    case = c.post("/api/cases", json={"name": "x"}).json()["id"]
+    c.post(f"/api/cases/{case}/pages", files={"photo": ("p.jpg", photo())})
+    assert c.post(f"/api/cases/{case}/read").status_code == 503 == c.post(f"/api/cases/{case}/course").status_code
+    assert c.get(f"/api/cases/{case}").json()["blockers"][0] == "No case sheet has been read yet."
+    for section in clinical.ESSENTIAL:
+        d = c.post(f"/api/cases/{case}/facts", json={"section": section, "label": "L", "value": "typed"}).json()
+    assert d["blockers"] == [] and c.get(f"/api/cases/{case}/word").status_code == 200
+    assert world.client("a-resident").get(f"/api/cases/{case}").json()["blockers"] == ["Some pages have not been read."]

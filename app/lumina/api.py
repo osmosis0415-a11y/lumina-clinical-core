@@ -118,7 +118,7 @@ def create_app(settings=None, provider=None, sessions=None):
     @asynccontextmanager
     async def lifespan(_):
         stop, thread = threading.Event(), None
-        if s.worker_inside:
+        if s.worker_inside and s.reader:
             thread = threading.Thread(target=Worker(s, sessions, provider).run, args=(stop,), daemon=True)
             thread.start()
         yield
@@ -179,6 +179,10 @@ def create_app(settings=None, provider=None, sessions=None):
             fail(409, "This case is locked. Reopen it to make changes.")
         return case
 
+    def need_reader():
+        if not s.reader:
+            fail(503, "The AI reader is not connected yet. You can still type the facts from the photos.")
+
     def touch(case):
         case.rev += 1
         case.updated = now()
@@ -196,7 +200,10 @@ def create_app(settings=None, provider=None, sessions=None):
                   "patient": vault.open(p.patient_enc)}
                  for p in db.scalars(select(Page).where(Page.case_id == case.id).order_by(Page.n))]
         course = vault.open(case.course_enc, "")
-        return facts, pages, course, clinical.blockers(facts, pages, course, case.none, case.same_patient)
+        # without a reader, photos are only for the person typing and checking, so they need not be "read"
+        judged = pages if s.reader else [p | {"status": "done"} for p in pages if p["status"] == "new"] + [
+            p for p in pages if p["status"] != "new"]
+        return facts, pages, course, clinical.blockers(facts, judged, course, case.none, case.same_patient)
 
     def summary_of(db, case, facts, course):
         return clinical.build(vault.open(case.identity_enc), facts, course, db.get(Institution, case.inst).name)
@@ -239,7 +246,7 @@ def create_app(settings=None, provider=None, sessions=None):
 
     def me_out(db, user):
         return {"id": user.id, "name": user.name, "role": user.role, "must_change": user.must_change,
-                "hospital": db.get(Institution, user.inst).name, "cleared": s.cleared}
+                "hospital": db.get(Institution, user.inst).name, "cleared": s.cleared, "reader": s.reader}
 
     def set_cookie(response, token):
         response.set_cookie(COOKIE, token, max_age=s.session_hours * 3600, httponly=True, secure=s.cookie_secure,
@@ -423,6 +430,7 @@ def create_app(settings=None, provider=None, sessions=None):
 
     @app.post("/api/cases/{case_id}/read")
     def read(case_id: str, user=Depends(clinician), db=Depends(database)):
+        need_reader()
         case = get_case(db, user, case_id, edit=True)
         waiting = db.scalars(select(Page).where(Page.case_id == case.id, Page.status.in_(("new", "failed")))).all()
         if waiting:
@@ -483,6 +491,7 @@ def create_app(settings=None, provider=None, sessions=None):
     # ---- summary
     @app.post("/api/cases/{case_id}/course")
     def write_course(case_id: str, user=Depends(clinician)):
+        need_reader()
         with sessions.begin() as db:
             case = get_case(db, user, case_id, edit=True)
             facts = load(db, case)[0]

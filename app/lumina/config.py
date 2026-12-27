@@ -39,6 +39,11 @@ class Settings:
         """True once the hospital's written approval is on record. Until then every screen and file says so."""
         return len(self.approval.strip()) >= 10
 
+    @property
+    def reader(self):
+        """False until a real API key is set. The app then works by hand: photos are kept and facts are typed."""
+        return len(self.anthropic_key.strip()) >= 20
+
     def check(self):
         if not self.data_keys:
             raise ConfigError("LUMINA_DATA_KEYS is missing. Run: python -m lumina.cli keys")
@@ -46,8 +51,6 @@ class Settings:
             raise ConfigError("LUMINA_AUDIT_KEY is missing or too short. Run: python -m lumina.cli keys")
         if self.setup_code and len(self.setup_code) < 12:
             raise ConfigError("LUMINA_SETUP_CODE must have at least 12 characters")
-        if not self.anthropic_key:
-            raise ConfigError("ANTHROPIC_API_KEY is missing")
         if not self.database_url.startswith("postgresql"):
             raise ConfigError("DATABASE_URL must be a PostgreSQL address")
         return self

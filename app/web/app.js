@@ -104,10 +104,11 @@ function photos() {
   main.innerHTML = `<h1>Case sheet photos</h1>${lock ? '<p class="gap">This case is locked. Reopen it from Summary to add pages.</p>' : `
   <p class="gap">Photograph each page flat, in good light. Black out the name and numbers before you upload.</p>
   <div class="row"><input class="file" id="cam" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><label class="btn ${n ? '' : 'pri'}" for="cam">Take a photo</label><input class="file" id="gal" type="file" accept="image/jpeg,image/png,image/webp" multiple><label class="btn" for="gal">Choose photos</label></div>
-  ${n ? `<div class="row"><button class="pri" data-a="read">${waiting.length ? 'Upload and read' : 'Read'} ${n} page${n > 1 ? 's' : ''}</button></div>` : ''}`}
+  ${me.reader ? '' : `<p class="note">The AI reader is not connected yet. Upload the photos, then type the facts yourself in Check.</p>`}
+  ${(me.reader ? n : waiting.length) ? `<div class="row"><button class="pri" data-a="read">${!me.reader ? 'Upload' : waiting.length ? 'Upload and read' : 'Read'} ${me.reader ? n : waiting.length} page${(me.reader ? n : waiting.length) > 1 ? 's' : ''}</button></div>` : ''}`}
   <p id="prog" class="soft gap" role="status"></p>
   <div class="pages">${waiting.map((w, i) => `<div><img src="${w.url}" alt="Photo ${i + 1}, not uploaded"><p>On this phone only</p><button data-a="hide" data-i="${i}">Hide details</button><button data-a="unwait" data-i="${i}">Remove</button></div>`).join('')}
-  ${c.pages.map(p => `<div><img src="/api/pages/${p.id}/image" loading="lazy" alt="Page ${p.n}"><p>Page ${p.n}. ${esc(p.status === 'failed' ? p.error : STATE[p.status])} ${p.small ? '<span class="tag">Low resolution</span>' : ''}</p>${lock || p.status === 'reading' ? '' : `<button data-a="drop" data-i="${p.id}">Remove</button>`}</div>`).join('')}</div>`;
+  ${c.pages.map(p => `<div><img src="/api/pages/${p.id}/image" loading="lazy" alt="Page ${p.n}"><p>Page ${p.n}. ${esc(p.status === 'failed' ? p.error : p.status === 'new' && !me.reader ? 'Uploaded' : STATE[p.status])} ${p.small ? '<span class="tag">Low resolution</span>' : ''}</p>${lock || p.status === 'reading' ? '' : `<button data-a="drop" data-i="${p.id}">Remove</button>`}</div>`).join('')}</div>`;
   for (const id of ['#cam', '#gal']) if ($(id)) $(id).onchange = e => act(() => pick([...e.target.files]));
 }
 async function bitmap(b) {
@@ -146,7 +147,7 @@ async function readAll() {
     try { await api('POST', `/cases/${c.id}/pages`, f); } catch (e) { if (e.status !== 409) { await refresh().catch(() => {}); throw e; } }
     URL.revokeObjectURL(waiting.shift().url);
   }
-  await api('POST', `/cases/${c.id}/read`);
+  if (me.reader) await api('POST', `/cases/${c.id}/read`);
   await refresh();
 }
 
@@ -164,12 +165,12 @@ function card(f) {
 }
 function check() {
   const n = c.facts.length, left = c.facts.filter(f => f.state === 'todo').length;
-  main.innerHTML = `<h1>Check each fact</h1><p class="gap" role="status">${n ? `${n - left} of ${n} checked` : 'Nothing has been read yet. Add photos first.'}</p><progress max="${n || 1}" value="${n - left}" aria-label="Facts checked"></progress>
+  main.innerHTML = `<h1>Check each fact</h1><p class="gap" role="status">${n ? `${n - left} of ${n} checked` : me.reader ? 'Nothing has been read yet. Add photos first.' : 'Type each fact below while looking at the case sheet.'}</p><progress max="${n || 1}" value="${n - left}" aria-label="Facts checked"></progress>
   <label class="tick"><input type="checkbox" id="only" ${onlyLeft ? 'checked' : ''}>Show only what is left to check</label>
   ${c.different_patients ? '<div class="note err"><b>These pages may belong to different patients.</b> The initials, age or sex are not the same on every page.<div class="row"><button data-a="same">I checked: same patient</button></div></div>' : ''}
   ${Object.entries(SECTIONS).map(([k, name]) => { const all = c.facts.filter(f => f.section === k), show = onlyLeft ? all.filter(f => f.state === 'todo') : all, easy = all.filter(f => f.state === 'todo' && !f.own_check).length;
     return show.length ? `<h2>${name}</h2>${easy > 1 && c.status === 'open' ? `<button data-a="easy" data-k="${k}">Confirm ${easy} clear items without numbers</button>` : ''}${show.map(card).join('')}` : ''; }).join('')}
-  ${c.status === 'open' ? `<h2>Add something the reader missed</h2><form id="add" class="two"><label>Section<select id="aS">${Object.entries(SECTIONS).map(([k, t]) => `<option value="${k}" ${k === addTo ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>Label<input id="aL" placeholder="For example, Hb" maxlength="80"></label><label class="wide">What the sheet says<textarea id="aV" maxlength="600" required></textarea></label><label>Date, if written<input id="aD" maxlength="40"></label><div class="wide"><button>Add fact</button></div></form>` : ''}
+  ${c.status === 'open' ? `<h2>${me.reader ? 'Add something the reader missed' : 'Add a fact'}</h2><form id="add" class="two"><label>Section<select id="aS">${Object.entries(SECTIONS).map(([k, t]) => `<option value="${k}" ${k === addTo ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>Label<input id="aL" placeholder="For example, Hb" maxlength="80"></label><label class="wide">What the sheet says<textarea id="aV" maxlength="600" required></textarea></label><label>Date, if written<input id="aD" maxlength="40"></label><div class="wide"><button>Add fact</button></div></form>` : ''}
   <div class="row"><button class="pri" data-a="go" data-k="summary">Go to summary</button></div>`;
   $('#only').onchange = e => { onlyLeft = e.target.checked; draw(); };
   if ($('#add')) $('#add').onsubmit = e => { e.preventDefault(); addTo = $('#aS').value; act(async () => { c = await api('POST', `/cases/${c.id}/facts`, {section: addTo, label: $('#aL').value, value: $('#aV').value, date: $('#aD').value}); draw(); }); };
@@ -191,7 +192,7 @@ function summary() {
   ${edit && other.length ? `<div class="note err"><b>Still to do</b><ul>${other.map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}
   ${edit && c.facts.length && c.missing.length ? `<div class="note"><b>Not found in the case sheet</b>${c.missing.map(k => `<div class="row"><span class="grow">${SECTIONS[k]}</span><button data-a="addto" data-k="${k}">Add</button><button data-a="none" data-k="${k}">Not documented</button></div>`).join('')}</div>` : ''}
   ${edit ? `<h2>Patient</h2><p class="soft">These details are stored encrypted and are not sent to the AI reader.</p><div class="form two">${Object.entries(IDENTITY).map(([k, t]) => `<label>${t}<input data-id="${k}" value="${esc(c.identity[k])}" autocomplete="off" maxlength="80"></label>`).join('')}</div>
-  <h2>Hospital course</h2><p class="soft">Left empty, the summary lists the confirmed course notes by date.</p><textarea id="course" class="gap" rows="6" maxlength="6000" aria-label="Hospital course">${esc(c.course)}</textarea><div class="row"><button data-a="write">Write it from confirmed facts</button></div>` : ''}
+  <h2>Hospital course</h2><p class="soft">Left empty, the summary lists the confirmed course notes by date.</p><textarea id="course" class="gap" rows="6" maxlength="6000" aria-label="Hospital course">${esc(c.course)}</textarea><div class="row">${me.reader ? '<button data-a="write">Write it from confirmed facts</button>' : ''}</div>` : ''}
   <h2>Preview</h2><div class="paper"><h2>${esc(s.hospital)}<br>Discharge summary</h2><table>${s.head.map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}</table>
   ${s.sections.map(x => `<h3>${esc(x.title)}</h3>${x.table ? `<table>${x.table.map((r, i) => `<tr>${r.map(v => i ? `<td>${esc(v)}</td>` : `<th>${esc(v)}</th>`).join('')}</tr>`).join('')}</table>` : x.lines.map(l => `<p>${esc(l)}</p>`).join('')}`).join('')}</div>
   ${edit ? `<h2>Send for approval</h2><div class="form"><label>Consultant<select id="who"><option value="">Choose</option>${c.consultants.map(u => `<option value="${u.id}" ${u.id === c.consultant ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label></div><div class="row"><button class="pri" data-a="submit" ${c.blockers.length ? 'disabled' : ''}>Send for approval</button><button data-a="word" ${c.blockers.length ? 'disabled' : ''}>Download draft</button></div>` : `<div class="row">${c.can_approve ? '<button class="pri" data-a="approve">Approve</button>' : ''}<button class="${c.approval ? 'pri' : ''}" data-a="word">Download ${c.approval ? 'Word file' : 'draft'}</button><button data-a="reopen">${c.can_approve ? 'Send back' : 'Reopen to edit'}</button></div>`}

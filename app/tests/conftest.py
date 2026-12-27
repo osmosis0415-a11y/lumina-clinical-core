@@ -50,7 +50,7 @@ class World:
     def __init__(self, url):
         env = {**os.environ, "DATABASE_URL": url, "PYTHONPATH": str(ROOT)}
         subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=ROOT, env=env, check=True, capture_output=True)
-        self.settings = Settings(database_url=url, data_keys=(Fernet.generate_key().decode(),), audit_key="a" * 40,
+        self.settings = Settings(database_url=url, data_keys=(Fernet.generate_key().decode(),), audit_key="a" * 40, anthropic_key="k" * 30,
                                  cookie_secure=False)
         self.engine = make_engine(url)
         self.sessions = make_sessions(self.engine)

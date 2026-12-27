@@ -12,17 +12,17 @@ Photograph the case sheet, check every fact, get the consultant's approval, down
 
 ## Put it online from a phone (Render)
 
-`render.yaml` in the repository root describes one web service and one database in Singapore. Both are paid.
+`render.yaml` in the repository root uses Render's free web service with a free Neon database. It sleeps when nobody uses it and takes about a minute to wake. For daily hospital use, switch to the paid plan in `app/deploy/render-paid.yaml`, which adds a private database.
 
-1. In Render, choose **New > Blueprint** and pick this repository and branch.
-2. Paste the Anthropic API key when asked. Leave the hospital approval empty until there is one.
+1. At neon.com, create a project in Singapore and copy its connection string.
+2. In Render, choose **New > Blueprint**, pick this repository and branch, and paste the connection string as `DATABASE_URL`. Paste the Anthropic API key, or type `later`. Until a real key is set, the app works by hand: photos are stored and facts are typed.
 3. When it is live, open the web service's **Environment** page. Copy `LUMINA_SETUP_CODE`. Also save `LUMINA_DATA_KEYS` somewhere safe outside Render: without it, no record can ever be read again.
 4. Open the app's address, enter the setup code and create the administrator.
 5. Add your doctors, sign in as one of them, and tap **Install app** (Android) or Share > Add to Home Screen (iPhone, in Safari).
 
 ## Put it on your own server
 
-Needs a Linux server with Docker, a domain name pointing at it, and an Anthropic API key.
+Needs a Linux server with Docker, a domain name pointing at it, and an Anthropic API key. The reader container stops if there is no key.
 
 ```sh
 cp .env.example .env
@@ -63,4 +63,4 @@ Open `https://your-domain`, sign in as the administrator and add residents and c
 pip install -r requirements-dev.txt
 TEST_POSTGRES_URL=postgresql+psycopg://user@localhost/postgres python -m pytest tests
 ```
-Tests use a stubbed reader in `tests/`. The app itself has none and will not start without a real key.
+Tests use a stubbed reader in `tests/`. The app itself has none: without a real key it does not read pages at all.
