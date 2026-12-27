@@ -50,20 +50,20 @@ async function signIn() {
 function settings() {
   header('Settings', true);
   main.innerHTML = `<h1>Settings</h1>
-  <h2>AI reading</h2><p>${me.reader ? 'Connected. Photos go straight from this device to Anthropic, using your key.' : 'Not connected. You can type the facts yourself, or add your own Anthropic API key to have photos read.'}</p>
-  <form id="kf"><label>Anthropic API key<input id="kk" type="password" autocomplete="off" placeholder="${me.reader ? 'Saved' : 'sk-ant-…'}" required></label><p class="soft">Set a monthly spending limit on the key first. It is stored encrypted on this device.</p><div class="row"><button class="pri">Save key</button>${me.reader ? '<button type="button" data-a="nokey">Remove key</button>' : ''}</div></form>
+  <h2>AI reading</h2><p>${me.free ? 'Connected to Google Gemini, free plan. <b>Practice sheets only.</b> Google may use what you send, and its staff may read it.' : me.reader ? 'Connected. Photos go straight from this device to Anthropic, using your key.' : 'Not connected. You can type the facts yourself, or add your own API key to have photos read.'}</p>
+  <form id="kf"><label>API key<input id="kk" type="password" autocomplete="off" placeholder="${me.reader ? 'Saved' : 'AIza… or sk-ant-…'}" required></label><p class="soft">Google Gemini: free key from aistudio.google.com, for practice sheets only. Anthropic: paid, so set a monthly spending limit first. The key is tested, then stored encrypted on this device.</p><div class="row"><button class="pri">Save key</button>${me.reader ? '<button type="button" data-a="nokey">Remove key</button>' : ''}</div></form>
   <h2>Your details</h2><form id="df"><label>Your name<input id="dn" maxlength="200" value="${esc(me.name)}" required></label><label>Hospital<input id="dh" maxlength="200" value="${esc(me.hospital)}" required></label><label>Reference of the hospital’s written approval<input id="da" maxlength="200" value="${esc(me.approval)}"></label><p class="soft">Until this is filled in, every screen and Word file says “Not cleared for patient use”.</p><button>Save details</button></form>
   <h2>Backup</h2><p>Cases exist only on this device. A backup is encrypted and opens only with your password.</p><div class="row"><button data-a="backup">Save a backup file</button></div>
   <h2>Change password</h2><form id="pf"><label>Current password<input id="p" type="password" autocomplete="current-password" required></label><label>New password<input id="n" type="password" autocomplete="new-password" minlength="12" required></label><button>Change password</button></form>
   <h2>Erase</h2><div class="row"><button data-a="forgot">Erase everything on this device</button></div>`;
-  const on = (f, fn) => { $(f).onsubmit = e => { e.preventDefault(); act(async () => { me = await fn(); settings(); say('Saved.'); $('#msg').className = 'good'; }, $(f + ' button')); }; };
+  const on = (f, fn) => { $(f).onsubmit = e => { e.preventDefault(); act(async () => { me = await fn(); settings(); say(f === '#kf' ? 'The key works and is saved.' : 'Saved.'); $('#msg').className = 'good'; }, $(f + ' button')); }; };
   on('#kf', () => api('POST', '/me', {api: $('#kk').value}));
   on('#df', () => api('POST', '/me', {name: $('#dn').value, hospital: $('#dh').value, approval: $('#da').value}));
   on('#pf', () => api('POST', '/password', {current: $('#p').value, new: $('#n').value}));
 }
 function header(title, back) {
   $('#top').innerHTML = `<div><div class="bar">${back ? '<button class="bare" data-a="home">Back</button>' : ''}<b>${esc(title)}</b>${back ? '<span></span>' : '<span><button class="bare" data-a="settings">Settings</button><button class="bare" data-a="out">Lock</button></span>'}</div>
-  ${me.cleared ? '' : '<p class="trial">Not cleared for patient use yet. The hospital’s written approval has not been recorded.</p>'}
+  ${me.free ? '<p class="trial">Free AI reader: practice sheets only. Never photograph a real patient’s sheet with it.</p>' : me.cleared ? '' : '<p class="trial">Not cleared for patient use yet. The hospital’s written approval has not been recorded.</p>'}
   ${back && c ? `<nav aria-label="Steps">${[['photos', 'Photos'], ['check', 'Check'], ['summary', 'Summary']].map(([k, t]) => `<button data-a="go" data-k="${k}" aria-current="${view === k}">${t}</button>`).join('')}</nav>` : ''}</div>`;
 }
 

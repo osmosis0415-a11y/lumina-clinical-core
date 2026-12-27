@@ -97,7 +97,7 @@ async function enter(raw) {
   return who();
 }
 async function erase(c) { for (const p of c.pages) await del('page:' + p.id); await del('case:' + c.id); cases.delete(c.id); }
-const who = () => ({name: me.name, hospital: me.hospital, reader: !!me.api, approval: me.approval || '', cleared: (me.approval || '').trim().length >= 10});
+const who = () => ({name: me.name, hospital: me.hospital, reader: !!me.api, free: isFree(), approval: me.approval || '', cleared: !isFree() && (me.approval || '').trim().length >= 10});
 const badPassword = pw => pw.length < 12 ? 'Use at least 12 characters.' : new Set(pw).size < 5 ? 'Use a less repetitive password.' : '';
 async function checkPassword(pw) {
   if (wrong >= 5) await new Promise(r => setTimeout(r, 5000));
@@ -122,21 +122,45 @@ export async function picture(pid, part = 0) {
 
 /* ---- AI reading, straight from this device to Anthropic with the owner's own key */
 const fail = (message, retry = false, wait = 0) => Object.assign(Error(message), {ai: true, retry, wait});
-async function ask(model, prompt, images = [], schema) {
-  const content = [];
-  for (const b of images) { const u = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); content.push({type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: u.split(',')[1]}}); }
-  let r;
-  try {
-    r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', signal: abort.signal, headers: {'content-type': 'application/json', 'x-api-key': me.api, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'}, body: JSON.stringify({model, max_tokens: 16000, messages: [{role: 'user', content: [...content, {type: 'text', text: prompt}]}], ...(schema ? {output_config: {format: {type: 'json_schema', schema}}} : {})})});
-  } catch { throw fail('The reading service could not be reached. Check your internet.', true); }
+const base64 = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(b); });
+const isFree = () => /^(AIza|AQ\.)/.test(me?.api || '');           // a Google key: free, but Google may use and read what is sent
+const models = () => isFree() ? ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'] : MODELS;
+const parse = text => { try { return JSON.parse(text); } catch { throw fail('The reading came back incomplete.', true); } };
+async function send(url, headers, body) {
+  try { return await fetch(url, {method: 'POST', signal: abort.signal, headers: {'content-type': 'application/json', ...headers}, body: JSON.stringify(body)}); }
+  catch { throw fail('The reading service could not be reached. Check your internet.', true); }
+}
+const ask = async (model, prompt, images = [], schema) => (isFree() ? askGoogle : askAnthropic)(model, prompt, await Promise.all(images.map(base64)), schema);
+async function askAnthropic(model, prompt, images, schema) {
+  const r = await send('https://api.anthropic.com/v1/messages', {'x-api-key': me.api, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'}, {model, max_tokens: 16000, messages: [{role: 'user', content: [...images.map(data => ({type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data}})), {type: 'text', text: prompt}]}], ...(schema ? {output_config: {format: {type: 'json_schema', schema}}} : {})});
   if ([408, 409, 429].includes(r.status) || r.status >= 500) throw fail('The reading service is busy, or your key’s limit is reached.', true, +r.headers.get('retry-after') || 0);
   if (r.status === 401 || r.status === 403) throw fail('Anthropic rejected the API key. Check it in Settings.');
   if (!r.ok) throw fail('The reading service could not accept this. Check that your Anthropic account has credit.');
   const d = await r.json().catch(() => null), text = (d?.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
   if (d?.stop_reason === 'refusal') throw fail('The reading service declined this page.');
   if (d?.stop_reason === 'max_tokens') throw fail('This page has too much writing to read at once. Photograph it in two halves.');
-  if (!schema) return text.trim();
-  try { return JSON.parse(text); } catch { throw fail('The reading came back incomplete.', true); }
+  return schema ? parse(text) : text.trim();
+}
+/* the free plan allows about 15 requests a minute for each model, so requests are spaced out */
+const turn = {};
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function askGoogle(model, prompt, images, schema) {
+  const at = Math.max(Date.now(), turn[model] || 0); turn[model] = at + 4300; await wait(at - Date.now());
+  if (!me) throw fail('Locked.');
+  const r = await send(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {'x-goog-api-key': me.api}, {contents: [{role: 'user', parts: [...images.map(data => ({inline_data: {mime_type: 'image/jpeg', data}})), {text: prompt}]}], generationConfig: {maxOutputTokens: 16000, ...(schema ? {responseMimeType: 'application/json', responseJsonSchema: schema} : {})}});
+  const d = await r.json().catch(() => null), why = JSON.stringify(d?.error || '');
+  if (r.status === 429) {
+    if (/PerDay/i.test(why)) throw fail('Today’s free Google limit is used up. Read the remaining pages tomorrow.');
+    throw fail('The free Google limit for this minute is used up. Try again in a minute.', true, parseFloat(/"retryDelay":"([\d.]+)s"/.exec(why)?.[1]) || 20);
+  }
+  if (/API_KEY|API key/i.test(why) || r.status === 401 || r.status === 403) throw fail('Google rejected the API key. Check it in Settings.');
+  if (r.status === 404 && model !== models()[0]) return askGoogle(models()[0], prompt, images, schema);
+  if (r.status >= 500) throw fail('The reading service is busy.', true);
+  if (!r.ok) throw fail(`Google could not accept this request (code ${r.status}).`);
+  const c = d?.candidates?.[0], text = (c?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
+  if (c?.finishReason === 'MAX_TOKENS') throw fail('This page has too much writing to read at once. Photograph it in two halves.');
+  if (!text) throw fail('The reading service declined this page.');
+  return schema ? parse(text) : text.trim();
 }
 const cut = (v, n) => v == null ? '' : String(v).trim().slice(0, n);
 function fact(o) {
@@ -154,13 +178,16 @@ export async function readPage(askFirst, askSecond) {
   } catch (e) { if (!e.ai || e.retry) throw e; }                 // read once only: every fact then needs its own check
   return {patient: Object.fromEntries(['initials', 'age', 'sex'].map(k => [k, cut(first.patient?.[k], 8)])), facts};
 }
+/* Google's small models see a whole page less sharply, so they also get its three parts */
+const CLOSE_UPS = '\nImage 1 is the whole page. Images 2, 3 and 4 are close-ups of its top, middle and bottom. They overlap, so list each item once.';
 async function work(c, p) {
   const mine = abort.signal, live = () => !mine.aborted && cases.get(c.id) === c && c.pages.includes(p) && p.status === 'reading';
   for (let n = 1; ; n++) {
     p.status = 'reading';
     try {
-      const b = await photo(p.id);
-      const {patient, facts} = await readPage(() => ask(MODELS[0], FIRST, [b], FIRST_SCHEMA), async items => ask(MODELS[1], SECOND + JSON.stringify(items), [await strip(b, 1), await strip(b, 2), await strip(b, 3)], SECOND_SCHEMA));
+      const b = await photo(p.id), parts = [await strip(b, 1), await strip(b, 2), await strip(b, 3)];
+      if (isFree()) c.practice = true;
+      const {patient, facts} = await readPage(() => isFree() ? ask(models()[0], FIRST + CLOSE_UPS, [b, ...parts], FIRST_SCHEMA) : ask(models()[0], FIRST, [b], FIRST_SCHEMA), items => ask(models()[1], SECOND + JSON.stringify(items), parts, SECOND_SCHEMA));
       if (!live()) return;
       c.facts = c.facts.filter(f => f.page !== p.id);
       const known = new Set(c.facts.filter(f => f.state !== 'no').map(key3));
@@ -185,8 +212,8 @@ async function readAll(c) {
 const x = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const wp = (t, o = {}) => `<w:p><w:pPr>${o.key ? '<w:keepNext/>' : ''}${o.line ? '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/></w:pBdr>' : ''}<w:spacing w:before="${o.b || 0}" w:after="${o.a ?? 60}"/>${o.c ? '<w:jc w:val="center"/>' : ''}</w:pPr><w:r><w:rPr>${o.bold ? '<w:b/>' : ''}<w:sz w:val="${o.s || 22}"/></w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r></w:p>`;
 const wt = (rows, w, hd) => `<w:tbl><w:tblPr><w:tblW w:w="${w.reduce((a, b) => a + b)}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(k => `<w:${k} w:val="single" w:sz="4" w:space="0" w:color="808080"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${w.map(n => `<w:gridCol w:w="${n}"/>`).join('')}</w:tblGrid>${rows.map((r, i) => `<w:tr><w:trPr><w:cantSplit/>${hd && !i ? '<w:tblHeader/>' : ''}</w:trPr>${r.map((c, j) => `<w:tc><w:tcPr><w:tcW w:w="${w[j]}" w:type="dxa"/></w:tcPr>${wp(c, {a: 30, b: 30, bold: hd ? !i : !j})}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>`;
-async function docx(m, approval) {
-  const notice = [approval ? '' : 'DRAFT, not signed off', who().cleared ? '' : 'NOT CLEARED FOR PATIENT USE'].filter(Boolean).join(' | '), W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', T = 'application/vnd.openxmlformats-officedocument.wordprocessingml.', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006/';
+async function docx(m, approval, practice) {
+  const notice = [approval ? '' : 'DRAFT, not signed off', practice ? 'PRACTICE, read by a free AI service' : '', who().cleared && !practice ? '' : 'NOT CLEARED FOR PATIENT USE'].filter(Boolean).join(' | '), W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', T = 'application/vnd.openxmlformats-officedocument.wordprocessingml.', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006/';
   const body = wp(m.hospital, {bold: 1, s: 30, c: 1}) + wp('DISCHARGE SUMMARY', {bold: 1, s: 28, c: 1, a: 160}) + wt(m.head, [3000, 6638]) + m.sections.map(s => wp(s.title, {bold: 1, s: 24, b: 220, a: 80, line: 1, key: 1}) + (s.table ? wt(s.table, [3400, 4238, 2000], 1) : s.lines.map(l => wp(l)).join(''))).join('') + (approval ? wp(`Signed off in Lumina by ${approval.name} on ${approval.at}`, {bold: 1, b: 360}) : '') + wp('Signature: ____________________     Date: ______________', {b: 280});
   const z = new JSZip();
   z.file('[Content_Types].xml', `${H}<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${T}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${T}styles+xml"/><Override PartName="/word/header1.xml" ContentType="${T}header+xml"/></Types>`);
@@ -243,7 +270,13 @@ export async function call(method, path, b) {
   if (!vault) stop(401, 'Enter your password to continue.');
   if (!b?.quiet) seen = Date.now();
   if (p === '/me' && method === 'GET') return who();
-  if (p === '/me') { for (const k of ['name', 'hospital', 'approval', 'api']) if (b[k] != null) me[k] = b[k].trim(); if (me.api && !/^sk-ant-\S{20,}$/.test(me.api)) { me.api = ''; stop(422, 'That does not look like an Anthropic API key. It starts with sk-ant-.'); } await put('me', await seal(vault, me)); return who(); }
+  if (p === '/me') {
+    const old = me.api, key = b.api?.trim();
+    if (key && !/^(sk-ant-|AIza|AQ\.)\S{20,}$/.test(key)) stop(422, 'That does not look like an API key. Google keys start with AIza or AQ. and Anthropic keys start with sk-ant-.');
+    for (const k of ['name', 'hospital', 'approval', 'api']) if (b[k] != null) me[k] = b[k].trim();
+    if (key) try { await ask(models()[0], 'Reply with the word OK.'); } catch (e) { me.api = old; throw e; }        // proves the key works before it is kept
+    await put('me', await seal(vault, me)); return who();
+  }
   if (p === '/password') { const raw = await checkPassword(b.current); if (badPassword(b.new)) stop(422, badPassword(b.new)); await put('account', await wrap(b.new, raw)); return who(); }
   if (p === '/backup') return backup();
   if (p === '/cases' && method === 'GET') return [...cases.values()].sort((a, b) => b.updated - a.updated).map(c => ({id: c.id, name: c.identity.name, ipno: c.identity.ipno, status: c.status, facts: c.facts.length, left: c.facts.filter(f => f.state === 'todo').length}));
@@ -252,9 +285,9 @@ export async function call(method, path, b) {
   if (!c) stop(404, 'This case was not found.');
   if (method === 'GET' && !s[2]) return out(c);
   if (s[2] === 'word') {
-    if (c.approval) return docx(c.final, c.approval);
+    if (c.approval) return docx(c.final, c.approval, c.practice);
     const no = out(c).blockers; if (no.length) stop(422, 'Finish checking before you download. ' + no[0]);
-    return docx(summary(c), null);
+    return docx(summary(c), null, c.practice);
   }
   if (s[2] === 'reopen') { Object.assign(c, {status: 'open', approval: null, final: null, note: b.note || ''}); await touch(c); return out(c); }
   if (c.status !== 'open') stop(409, 'This case is locked. Reopen it to make changes.');
@@ -276,12 +309,12 @@ export async function call(method, path, b) {
     await put('page:' + pg.id, await seal(vault, data)); c.pages.push(pg);
   }
   else if (s[2] === 'read' || s[2] === 'course') {
-    if (!me.api) stop(422, 'Add your Anthropic API key in Settings first.');
+    if (!me.api) stop(422, 'Add an API key in Settings first.');
     if (s[2] === 'read') { await readAll(c); return {}; }
     if (c.facts.some(f => f.state === 'todo')) stop(422, 'Check every fact first.');
     const use = ['complaints', 'investigations', 'procedures', 'treatment', 'course', 'condition'].flatMap(k => confirmed(c.facts, k).map(f => ({section: SECTIONS[k], date: f.date || null, label: f.label, text: f.value})));
     if (!use.length) stop(422, 'There are no confirmed facts to write from.');
-    const text = await ask(MODELS[1], COURSE + JSON.stringify(use)); return {text, stray: stray(text, c.facts)};
+    const text = await ask(models()[isFree() ? 0 : 1], COURSE + JSON.stringify(use)); return {text, stray: stray(text, c.facts)};
   }
   else if (s[2] === 'facts') { if (b.value.includes('[?]')) stop(422, 'Type what the sheet says in place of [?].'); c.facts.push({id: id(), page: null, section: b.section, label: b.label.trim(), value: b.value.trim(), date: b.date.trim(), original: null, alt: '', part: 0, sure: true, second: 'hand', state: 'ok', ver: 1}); c.none = c.none.filter(x => x !== b.section); }
   else if (s[2] === 'confirm-easy') { const k = new URLSearchParams(query).get('section'); for (const f of c.facts) if (f.section === k && f.state === 'todo' && !ownCheck(f)) change(f, 'ok'); }
