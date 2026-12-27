@@ -269,6 +269,7 @@ async function work(c, p) {
       c.facts = c.facts.filter(f => f.page !== p.id);
       const known = new Set(c.facts.filter(f => f.state !== 'no').map(key3));
       for (const f of facts) if (!(known.has(key3(f)) && f.second === 'same' && f.section !== 'course')) c.facts.push({...f, page: p.id});
+      parts.forEach((b, i) => { if (!pics.has(p.id + (i + 1))) pics.set(p.id + (i + 1), URL.createObjectURL(b)); });      // ready before they are looked at
       Object.assign(p, {status: 'done', error: '', patient}); c.same = false; break;
     } catch (e) {
       if (!live()) return;
@@ -333,11 +334,19 @@ async function restore(file, pw) {
 const touch = async c => { c.rev++; c.updated = Date.now(); if (vault && cases.get(c.id) === c) await put('case:' + c.id, await seal(vault, c)); };
 const summary = c => build(c.identity, c.facts, c.course, me.hospital);
 const judged = c => me.api ? c.pages : c.pages.map(p => p.status === 'new' ? {...p, status: 'done'} : p);
+/* the lines this doctor adds most often, learnt from earlier cases on this device */
+function usualLines(c) {
+  const count = new Map(), have = new Set(c.facts.filter(f => f.state !== 'no').map(f => norm(f.value)));
+  for (const o of cases.values()) if (o !== c) for (const f of new Map(o.facts.filter(f => f.state === 'ok' && ['advice', 'followup', 'condition'].includes(f.section) && f.value.length <= 90).map(f => [norm(f.value), f])).values()) {
+    const k = f.section + norm(f.value), n = count.get(k) || {section: f.section, value: f.value, n: 0}; n.n++; count.set(k, n);
+  }
+  return [...count.values()].filter(u => u.n > 1 && !have.has(norm(u.value))).sort((a, b) => b.n - a.n).slice(0, 8);
+}
 function out(c) {
   const done = c.facts.filter(f => f.original != null && f.state !== 'todo'), fixed = done.filter(f => f.state === 'ok' && norm(f.value) !== norm(f.original));
   return structuredClone({id: c.id, status: c.status, rev: c.rev, identity: c.identity, course: c.course, none: c.none, note: c.note, approval: c.approval, facts: c.facts.map(f => ({...f, own_check: ownCheck(f)})),
     pages: c.pages.map(({id, n, status, error, small}) => ({id, n, status, error, small})), blockers: blockers(c.facts, judged(c), c.course, c.none, c.same), missing: missing(c.facts, c.none), different_patients: differ(c.pages) && !c.same,
-    summary: c.final?.blocks ? c.final : summary(c), accuracy: {checked: done.length, corrected: fixed.length, removed: done.filter(f => f.state === 'no').length, added: c.facts.filter(f => f.second === 'hand').length, corrected_flagged: fixed.filter(f => f.second !== 'same' || !f.sure).length}, consultants: [], consultant: null, can_approve: false, owner: true});
+    summary: c.final?.blocks ? c.final : summary(c), accuracy: {checked: done.length, corrected: fixed.length, removed: done.filter(f => f.state === 'no').length, added: c.facts.filter(f => f.second === 'hand').length, corrected_flagged: fixed.filter(f => f.second !== 'same' || !f.sure).length}, usual: c.status === 'open' ? usualLines(c) : [], consultants: [], consultant: null, can_approve: false, owner: true});
 }
 export async function call(method, path, b) {
   const [p, query] = path.split('?'), s = p.split('/').slice(1);
