@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'">
+<title>Offline Benchmark &amp; LCQI Dashboard — Lumina Clinical</title>
+<style>
+:root{
+  --bg:#F8FAFC;--surface:#FFFFFF;--surface-subtle:#F1F5F9;--surface-hover:#E2E8F0;
+  --primary:#0F172A;--on-primary:#FFFFFF;--accent:#0D9488;--on-accent:#FFFFFF;
+  --ink:#1E293B;--muted:#64748B;--border:#E2E8F0;--border-strong:#CBD5E1;
+  --ok:#14532D;--ok-bg:#DCFCE7;--ok-dot:#16A34A;
+  --warn:#78350F;--warn-bg:#FEF3C7;--warn-dot:#D97706;
+  --crit:#7F1D1D;--crit-bg:#FEE2E2;--crit-dot:#DC2626;
+  --accent-bg:#CCFBF1;--accent-ink:#134E4A;
+  --r-sm:4px;--r-def:6px;--r-md:8px;--r-full:9999px;
+  --font-sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"Source Code Pro",ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+html.dark{
+  --bg:#0B1120;--surface:#0F172A;--surface-subtle:#1E293B;--surface-hover:#334155;
+  --primary:#F8FAFC;--on-primary:#0F172A;--accent:#2DD4BF;--on-accent:#0F172A;
+  --ink:#F1F5F9;--muted:#94A3B8;--border:#1E293B;--border-strong:#334155;
+  --ok:#86EFAC;--ok-bg:#052E16;--ok-dot:#22C55E;
+  --warn:#FCD34D;--warn-bg:#451A03;--warn-dot:#F59E0B;
+  --crit:#FCA5A5;--crit-bg:#450A0A;--crit-dot:#EF4444;
+  --accent-bg:#134E4A;--accent-ink:#99F6E4;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;font:400 14px/20px var(--font-sans);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+.tabular{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--font-mono);font-size:12px;line-height:16px;font-weight:500}
+.muted{color:var(--muted)}
+
+.shell{min-height:100vh;display:flex;flex-direction:column}
+.backdrop{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:30}
+.sidebar{
+  position:fixed;inset:0 auto 0 0;width:240px;z-index:40;
+  background:var(--surface);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;justify-content:space-between;
+  transform:translateX(-100%);transition:transform 200ms cubic-bezier(.2,0,0,1);
+}
+.sidebar.open{transform:translateX(0)}
+.side-brand{padding:16px;border-bottom:1px solid var(--border)}
+.brand-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.brand-mark{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;color:var(--primary)}
+.brand-icon{width:28px;height:28px;border-radius:var(--r-def);background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex-shrink:0}
+.unit-pill{padding:8px 10px;border-radius:var(--r-def);border:1px solid var(--border);background:var(--surface-subtle);display:flex;flex-direction:column;gap:2px}
+.unit-title{font-size:12px;font-weight:600;color:var(--ink)}
+.unit-sub{font-size:11px;color:var(--muted)}
+.nav{padding:12px;display:flex;flex-direction:column;gap:4px}
+.nav a{
+  display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:var(--r-def);
+  text-decoration:none;color:var(--ink);font-size:14px;font-weight:500;min-height:38px;
+}
+.nav a:hover{background:var(--surface-subtle)}
+.nav a[aria-current="page"]{background:var(--accent-bg);color:var(--accent-ink);font-weight:600}
+.side-foot{padding:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.theme-btn{
+  width:100%;display:flex;align-items:center;justify-content:space-between;
+  padding:7px 10px;border-radius:var(--r-def);border:1px solid var(--border);
+  background:var(--surface-subtle);color:var(--ink);font:500 12px/16px var(--font-sans);cursor:pointer;min-height:36px;
+}
+.theme-btn:hover{background:var(--surface-hover)}
+
+.main-col{flex:1;min-width:0;display:flex;flex-direction:column}
+.gov-bar{
+  background:var(--warn-bg);color:var(--warn);border-bottom:1px solid var(--border);
+  padding:8px 16px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+}
+.topbar{
+  position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);
+  padding:12px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+}
+.topbar-left{display:flex;align-items:center;gap:12px}
+.topbar h1{margin:0;font-size:18px;line-height:24px;font-weight:600;color:var(--primary)}
+.topbar-sub{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.content{flex:1;padding:16px;max-width:1440px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+
+.kpi-grid{display:grid;grid-template-columns:1fr;gap:12px}
+.grid-2{display:grid;grid-template-columns:1fr;gap:16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:16px;display:flex;flex-direction:column;gap:10px}
+.detail-card{background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--r-def);padding:10px 12px;margin-top:8px}
+.kpi-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.kpi-title{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
+.kpi-sub{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.kpi-num{font-size:22px;line-height:26px;font-weight:700;color:var(--primary)}
+
+h2{margin:0;font-size:16px;line-height:22px;font-weight:600;color:var(--primary)}
+p{margin:0}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.file-label{
+  display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;
+  background:var(--accent-bg);color:var(--accent-ink);padding:8px 12px;
+  border-radius:var(--r-def);font-weight:600;font-size:13px;border:1px solid var(--border-strong);
+}
+input[type="file"]{max-width:100%;font-size:12px}
+input[type="number"]{width:84px;min-height:36px;padding:6px 8px;border:1px solid var(--border-strong);border-radius:var(--r-def);background:var(--bg);color:var(--ink)}
+button{
+  min-height:38px;padding:7px 12px;border-radius:var(--r-def);border:1px solid var(--border-strong);
+  background:var(--surface);color:var(--ink);font:500 13px/18px var(--font-sans);cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+}
+button:hover{background:var(--surface-subtle)}
+button.icon-btn{width:36px;height:36px;padding:0;border-color:var(--border)}
+
+.scroll{overflow-x:auto;border:1px solid var(--border);border-radius:var(--r-md)}
+table{width:100%;border-collapse:collapse;min-width:760px;font-size:13px}
+thead{background:var(--surface-subtle);border-bottom:1px solid var(--border)}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font-size:12px;font-weight:600;color:var(--ink)}
+tbody tr:last-child td{border-bottom:none}
+
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--r-sm);font-size:11px;font-weight:600}
+.badge-ok{background:var(--ok-bg);color:var(--ok)}
+.badge-warn{background:var(--warn-bg);color:var(--warn)}
+.badge-danger{background:var(--crit-bg);color:var(--crit)}
+.dot{width:7px;height:7px;border-radius:var(--r-full);display:inline-block;flex-shrink:0}
+.dot-warn{background:var(--warn-dot)}
+
+.alert{padding:10px 12px;border-radius:var(--r-def);font-size:13px;border:1px solid var(--border)}
+.alert-ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok-dot)}
+.alert-warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-dot)}
+.alert-danger{background:var(--crit-bg);color:var(--crit);border-color:var(--crit-dot)}
+
+.lcqi-grid{display:grid;grid-template-columns:1fr;gap:10px}
+.lcqi-row{
+  display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;
+  padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-def);background:var(--surface-subtle);
+}
+.lcqi-row input[type="range"]{width:130px;accent-color:var(--accent)}
+.checks{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.checks label{display:inline-flex;align-items:center;gap:6px;min-height:36px;font-size:13px;font-weight:500}
+
+@media (min-width:640px){
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lcqi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (min-width:960px){
+  .grid-2{grid-template-columns:1fr 1fr}
+  .lcqi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (min-width:1024px){
+  .shell{flex-direction:row}
+  .sidebar{position:static;transform:none;min-height:100vh;flex-shrink:0}
+  .backdrop,.mobile-only{display:none !important}
+  .topbar{padding:14px 24px}
+  .content{padding:24px}
+}
+@media (min-width:1280px){
+  .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important;animation:none !important}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div id="mobile-backdrop" class="backdrop" hidden aria-hidden="true"></div>
+
+  <aside id="app-sidebar" class="sidebar" aria-label="Workspace sidebar">
+    <div>
+      <div class="side-brand">
+        <div class="brand-row">
+          <div class="brand-mark">
+            <span class="brand-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+            </span>
+            <span>LUMINA CLINICAL</span>
+          </div>
+          <button id="close-sidebar-btn" type="button" class="icon-btn mobile-only" aria-label="Close navigation">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="unit-pill">
+          <span class="unit-title">Offline Quality Gate</span>
+          <span class="unit-sub">Zero Uploads · BUILD Stage</span>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Primary navigation">
+        <a href="./frontend/index.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+          <span>Development Hub</span>
+        </a>
+        <a href="./clinical-workbench.html">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Resident Workbench</span>
+        </a>
+        <a href="./benchmark-dashboard.html" aria-current="page">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+          <span>Benchmark &amp; LCQI</span>
+        </a>
+        <a href="#compare-section">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 4v16"/></svg>
+          <span>Version Comparison</span>
+        </a>
+        <a href="#lcqi-section">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Provisional LCQI Gate</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="side-foot">
+      <button id="theme-toggle-btn" type="button" class="theme-btn">
+        <span style="display:flex;align-items:center;gap:8px">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <span id="theme-label">Dark Mode</span>
+        </span>
+        <span class="mono">Alt+T</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <div class="gov-bar" role="alert">
+      <span class="dot dot-warn" aria-hidden="true"></span>
+      <span>BUILD STAGE ONLY · Clinical release permanently blocked · Offline in-browser evaluation (zero uploads) · Synthetic CI and Fixture CQI are not clinical LCQI proof.</span>
+    </div>
+
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="open-sidebar-btn" type="button" class="icon-btn mobile-only" aria-label="Open navigation">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+        </button>
+        <div>
+          <h1>Offline Benchmark &amp; LCQI Quality Gate</h1>
+          <p class="topbar-sub">Photograph once. Understand accurately. Write professionally. Verify before release.</p>
+        </div>
+      </div>
+      <span class="badge badge-danger">Clinical LCQI: NOT MEASURED</span>
+    </header>
+
+    <main class="content">
+      <!-- Quality Targets KPI Strip -->
+      <section class="kpi-grid" aria-label="Quality targets (not achieved performance)">
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">LCQI Target</h2><p class="kpi-sub">9 measured dimensions</p></div>
+            <span class="kpi-num tabular">&ge; 95</span>
+          </div>
+          <p class="muted" style="font-size:12px">Status: NOT MEASURED</p>
+        </article>
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">Critical Errors</h2><p class="kpi-sub">Evaluated unseen cases</p></div>
+            <span class="kpi-num tabular">0</span>
+          </div>
+          <p class="muted" style="font-size:12px">Zero unresolved critical errors target</p>
+        </article>
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">Time Reduction</h2><p class="kpi-sub">Resident documentation</p></div>
+            <span class="kpi-num tabular">&ge; 70%</span>
+          </div>
+          <p class="muted" style="font-size:12px">Target, not achieved performance</p>
+        </article>
+        <article class="card">
+          <div class="kpi-head">
+            <div><h2 class="kpi-title">Manual Review</h2><p class="kpi-sub">Median clinician check</p></div>
+            <span class="kpi-num tabular">&le; 10m</span>
+          </div>
+          <p class="muted" style="font-size:12px">Mandatory human sign-off</p>
+        </article>
+      </section>
+
+      <div class="grid-2">
+        <section class="card">
+          <h2>Program Stage &amp; Frozen Vault Policy</h2>
+          <p class="muted">Initial pilot target: 5–15 authorized residents (designed for future 1,500+ bed multispecialty hospitals). Frozen Medicine (10-page) and OBG (9-page) photo sets stay strictly inside an institution-authorized local vault — never in GitHub.</p>
+          <div class="alert alert-warn">
+            <strong>Metric Separation:</strong> Engineering <code>fixture_cqi</code> from synthetic multimodal fixtures is strictly separate from Lumina's 9-dimension clinical <strong>LCQI</strong> and never proves real handwriting OCR accuracy.
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Comparison Integrity Rules</h2>
+          <p class="muted">Compare only identical <code>reference_hash</code> digests produced from clinician-approved local references. Exact match alone does not penalize fabricated predictions — inspect <strong>Estimated Precision</strong> and <strong>Unexpected Predictions</strong> below.</p>
+          <div class="alert alert-danger">
+            <strong>Release Gate:</strong> Passing an engineering threshold never authorizes live patient release. Hospital authorization, security audit, and independent clinical validation remain mandatory.
+          </div>
+        </section>
+      </div>
+
+      <section id="compare-section" class="card" aria-labelledby="compare-heading">
+        <h2 id="compare-heading">Version Comparison (Local Metrics JSON)</h2>
+        <div class="controls">
+          <label class="file-label">
+            Import local benchmark JSON files
+            <input id="files" type="file" multiple accept=".json">
+          </label>
+          <button id="load-sample" type="button">Load Synthetic Sample Runs</button>
+          <button id="clear" type="button">Clear view</button>
+        </div>
+        <p id="status" role="status" class="muted">Not measured. No metrics files loaded.</p>
+        <div id="hash-warning" role="alert"></div>
+
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Version</th>
+                <th>Reference Hash</th>
+                <th>Exact Match</th>
+                <th>Est. Precision</th>
+                <th>Missing</th>
+                <th>Incorrect</th>
+                <th>Critical Errors</th>
+                <th>Unexpected (Hallucination Risk)</th>
+                <th>Delta (Same Hash)</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div id="details"></div>
+        <p class="muted" style="font-size:12px">Files are parsed strictly in-browser; nothing is transmitted. Final clinical release is disabled.</p>
+      </section>
+
+      <section id="lcqi-section" class="card" aria-labelledby="lcqi-heading">
+        <h2 id="lcqi-heading">Provisional LCQI Engineering Gate Calculator (9 Dimensions)</h2>
+        <p class="muted">Mirrors <code>dsa/quality_gate.py</code> weights. Passing the engineering target never authorizes clinical release.</p>
+        <div id="lcqi-inputs" class="lcqi-grid"></div>
+        <div class="checks">
+          <label>Critical errors: <input id="lcqi-crit" type="number" min="0" step="1" value="0"></label>
+          <label><input id="lcqi-unseen" type="checkbox"> Unseen cases evaluated</label>
+          <label><input id="lcqi-reviewed" type="checkbox"> Reference clinician-reviewed</label>
+        </div>
+        <div id="lcqi-result" class="alert alert-warn" role="status"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const LCQI_WEIGHTS = {
+    facts: 25,
+    handwriting: 15,
+    completeness: 15,
+    investigations: 10,
+    medications: 10,
+    context: 10,
+    writing: 5,
+    contradictions: 5,
+    format: 5
+  };
+
+  const runs = [];
+  const $ = (id) => document.getElementById(id);
+  const htmlEl = document.documentElement;
+
+  function applyTheme(isDark) {
+    if (htmlEl && htmlEl.classList) htmlEl.classList.toggle("dark", isDark);
+    const lbl = $("theme-label");
+    if (lbl) lbl.textContent = isDark ? "Light Mode" : "Dark Mode";
+  }
+
+  if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    applyTheme(true);
+  }
+  const themeBtn = $("theme-toggle-btn");
+  if (themeBtn) themeBtn.addEventListener("click", () => applyTheme(!htmlEl.classList.contains("dark")));
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("keydown", (e) => {
+      if (e.altKey && (e.key === "t" || e.key === "T")) {
+        e.preventDefault();
+        applyTheme(!htmlEl.classList.contains("dark"));
+      }
+    });
+  }
+
+  function setDrawer(open) {
+    const sb = $("app-sidebar");
+    const bd = $("mobile-backdrop");
+    if (sb && sb.classList) sb.classList.toggle("open", open);
+    if (bd) bd.hidden = !open;
+  }
+  const openBtn = $("open-sidebar-btn");
+  const closeBtn = $("close-sidebar-btn");
+  const backdrop = $("mobile-backdrop");
+  if (openBtn) openBtn.addEventListener("click", () => setDrawer(true));
+  if (closeBtn) closeBtn.addEventListener("click", () => setDrawer(false));
+  if (backdrop) backdrop.addEventListener("click", () => setDrawer(false));
+
+  function validateBenchmarkRun(r) {
+    if (!r || typeof r !== "object") return false;
+    const t = r.totals;
+    if (r.schema !== 1 && r.schema !== 2) return false;
+    if (typeof r.version !== "string" || !r.version.trim()) return false;
+    if (typeof r.timestamp !== "string" || !r.timestamp.trim()) return false;
+    if (typeof r.reference_hash !== "string" || !/^[a-f0-9]{64}$/.test(r.reference_hash)) return false;
+    if (!t || typeof t !== "object") return false;
+    const keys = ["total", "correct", "missing", "incorrect", "critical_errors"];
+    if (!keys.every((k) => Number.isSafeInteger(t[k]) && t[k] >= 0)) return false;
+    if (!t.total || t.correct + t.missing + t.incorrect !== t.total) return false;
+    if (!Number.isSafeInteger(r.unexpected_predictions) || r.unexpected_predictions < 0) return false;
+    return true;
+  }
+
+  function computePrecision(run) {
+    if (typeof run.precision === "number" && Number.isFinite(run.precision) && run.precision >= 0 && run.precision <= 1) {
+      return run.precision;
+    }
+    const t = run.totals;
+    const emitted = t.correct + t.incorrect + run.unexpected_predictions;
+    if (emitted === 0) return 0;
+    return t.correct / emitted;
+  }
+
+  function computeLcqi(scores, criticalErrors, unseenEvaluated, referenceReviewed) {
+    let total = 0;
+    for (const [k, w] of Object.entries(LCQI_WEIGHTS)) {
+      const v = Number(scores[k]);
+      if (!Number.isFinite(v) || v < 0 || v > 1) {
+        throw new Error("Scores must be finite fractions between 0 and 1");
+      }
+      total += v * w;
+    }
+    const crit = Number(criticalErrors);
+    if (!Number.isSafeInteger(crit) || crit < 0) {
+      throw new Error("Invalid critical error count");
+    }
+    return {
+      lcqi: total,
+      engineering_target_met: total >= 95 && crit === 0 && unseenEvaluated === true && referenceReviewed === true,
+      clinical_release_allowed: false
+    };
+  }
+
+  function makeBadge(text, cls) {
+    const span = document.createElement("span");
+    span.className = "badge " + cls;
+    span.textContent = text;
+    return span;
+  }
+
+  function renderRuns() {
+    const body = $("rows");
+    const details = $("details");
+    const warningBox = $("hash-warning");
+    body.replaceChildren();
+    details.replaceChildren();
+    warningBox.replaceChildren();
+
+    const uniqueHashes = new Set(runs.map((r) => r.reference_hash));
+    if (uniqueHashes.size > 1) {
+      const warn = document.createElement("div");
+      warn.className = "alert alert-warn";
+      warn.textContent = "Multiple reference hashes detected (" + uniqueHashes.size + "). Deltas are only computed within identical reference_hash groups.";
+      warningBox.append(warn);
+    }
+
+    const previousByHash = new Map();
+    const sorted = [...runs].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+    for (const r of sorted) {
+      const t = r.totals;
+      const acc = t.correct / t.total;
+      const prec = computePrecision(r);
+      const prev = previousByHash.get(r.reference_hash);
+
+      const tr = document.createElement("tr");
+      const cells = [
+        r.version,
+        r.reference_hash.slice(0, 12),
+        (100 * acc).toFixed(1) + "%",
+        (100 * prec).toFixed(1) + "%",
+        String(t.missing),
+        String(t.incorrect)
+      ];
+
+      for (const value of cells) {
+        const td = document.createElement("td");
+        td.className = "tabular";
+        td.textContent = value;
+        tr.append(td);
+      }
+
+      const critTd = document.createElement("td");
+      critTd.append(makeBadge(String(t.critical_errors), t.critical_errors === 0 ? "badge-ok" : "badge-danger"));
+      tr.append(critTd);
+
+      const extraTd = document.createElement("td");
+      extraTd.append(makeBadge(
+        r.unexpected_predictions > 0 ? r.unexpected_predictions + " extra" : "0",
+        r.unexpected_predictions === 0 ? "badge-ok" : "badge-warn"
+      ));
+      tr.append(extraTd);
+
+      const deltaTd = document.createElement("td");
+      deltaTd.className = "tabular";
+      deltaTd.textContent = prev === undefined ? "Baseline" : ((acc - prev) * 100).toFixed(1) + " pp";
+      tr.append(deltaTd);
+
+      body.append(tr);
+      previousByHash.set(r.reference_hash, acc);
+
+      const card = document.createElement("div");
+      card.className = "detail-card";
+      const title = document.createElement("strong");
+      title.textContent = r.version + " (" + r.reference_hash.slice(0, 12) + ") · " + r.timestamp;
+      const catText = document.createElement("div");
+      catText.className = "muted";
+      const cats = Object.entries(r.categories || {})
+        .map(([k, v]) => k + ": " + v.correct + "/" + v.total + (v.critical_errors ? " [" + v.critical_errors + " crit]" : ""))
+        .join(" · ");
+      catText.textContent = cats || "No category breakdown present.";
+      card.append(title, catText);
+      if (r.unexpected_predictions > 0) {
+        const note = document.createElement("div");
+        note.className = "muted";
+        note.textContent = "Note: " + r.unexpected_predictions + " unexpected prediction(s) reduced estimated precision to " + (100 * prec).toFixed(1) + "%.";
+        card.append(note);
+      }
+      details.append(card);
+    }
+  }
+
+  function initLcqiCalculator() {
+    const container = $("lcqi-inputs");
+    const scores = {};
+    for (const [key, weight] of Object.entries(LCQI_WEIGHTS)) {
+      scores[key] = 0;
+      const row = document.createElement("div");
+      row.className = "lcqi-row";
+
+      const label = document.createElement("label");
+      label.setAttribute("for", "lcqi-" + key);
+      label.textContent = key + " (" + weight + "%)";
+
+      const range = document.createElement("input");
+      range.type = "range";
+      range.id = "lcqi-" + key;
+      range.min = "0";
+      range.max = "100";
+      range.value = "0";
+
+      const out = document.createElement("strong");
+      out.className = "tabular";
+      out.id = "lcqi-val-" + key;
+      out.textContent = "0%";
+
+      range.addEventListener("input", () => {
+        scores[key] = Number(range.value) / 100;
+        out.textContent = range.value + "%";
+        updateLcqi();
+      });
+
+      row.append(label, range, out);
+      container.append(row);
+    }
+
+    function updateLcqi() {
+      const crit = Number($("lcqi-crit").value || 0);
+      const unseen = $("lcqi-unseen").checked;
+      const reviewed = $("lcqi-reviewed").checked;
+      const box = $("lcqi-result");
+      try {
+        const res = computeLcqi(scores, crit, unseen, reviewed);
+        box.className = "alert " + (res.engineering_target_met ? "alert-ok" : "alert-warn");
+        box.textContent = "LCQI: " + res.lcqi.toFixed(1) + "/100 · Engineering target met: " +
+          (res.engineering_target_met ? "YES" : "NO") +
+          " · Clinical release allowed: FALSE (BUILD stage).";
+      } catch (err) {
+        box.className = "alert alert-danger";
+        box.textContent = err.message;
+      }
+    }
+
+    $("lcqi-crit").addEventListener("input", updateLcqi);
+    $("lcqi-unseen").addEventListener("change", updateLcqi);
+    $("lcqi-reviewed").addEventListener("change", updateLcqi);
+    updateLcqi();
+  }
+
+  $("files").addEventListener("change", async (e) => {
+    let rejected = 0;
+    for (const f of e.target.files) {
+      try {
+        if (f.size > 1000000) throw new Error("File too large");
+        const parsed = JSON.parse(await f.text());
+        if (!validateBenchmarkRun(parsed)) throw new Error("Schema mismatch");
+        runs.push(parsed);
+      } catch {
+        rejected += 1;
+      }
+    }
+    renderRuns();
+    $("status").textContent = runs.length + " run(s) loaded; " + rejected + " rejected. Files are read locally only.";
+  });
+
+  const loadSampleBtn = $("load-sample");
+  if (loadSampleBtn) {
+    loadSampleBtn.addEventListener("click", () => {
+      const sampleHash = "f1e2d3c4b5a697887766554433221100f1e2d3c4b5a697887766554433221100";
+      const samples = [
+        {
+          schema: 1,
+          version: "SYNTH-EXAMPLE-A (baseline)",
+          timestamp: "2026-12-13T10:00:00Z",
+          reference_hash: sampleHash,
+          totals: { total: 20, correct: 16, missing: 2, incorrect: 2, critical_errors: 2 },
+          categories: { lab: { total: 10, correct: 8, critical_errors: 1 }, medication: { total: 10, correct: 8, critical_errors: 1 } },
+          unexpected_predictions: 6
+        },
+        {
+          schema: 1,
+          version: "SYNTH-EXAMPLE-B (hardened)",
+          timestamp: "2026-12-14T10:00:00Z",
+          reference_hash: sampleHash,
+          totals: { total: 20, correct: 19, missing: 1, incorrect: 0, critical_errors: 0 },
+          categories: { lab: { total: 10, correct: 10, critical_errors: 0 }, medication: { total: 10, correct: 9, critical_errors: 0 } },
+          unexpected_predictions: 0
+        }
+      ];
+      for (const s of samples) {
+        if (validateBenchmarkRun(s)) runs.push(s);
+      }
+      renderRuns();
+      $("status").textContent = runs.length + " synthetic example run(s) loaded (FICTIONAL DEMO ONLY — NOT CLINICAL PERFORMANCE).";
+    });
+  }
+
+  $("clear").addEventListener("click", () => {
+    runs.length = 0;
+    renderRuns();
+    $("files").value = "";
+    $("status").textContent = "Not measured. No metrics files loaded.";
+  });
+
+  initLcqiCalculator();
+
+  window.__LUMINA_DASHBOARD__ = {
+    LCQI_WEIGHTS,
+    validateBenchmarkRun,
+    computePrecision,
+    computeLcqi
+  };
+})();
+</script>
+</body>
+</html>
