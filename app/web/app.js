@@ -1,5 +1,6 @@
 import {hints} from './hints.js';
 import {find, meanings} from './abbr.js';
+import {unmentioned} from './labcheck.js';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const main = $('#main'), dlg = $('#dlg');
@@ -74,6 +75,10 @@ function header(title, back) {
 const pickers = text => `<div class="pick"><input class="file" id="cam" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><label class="btn pri" for="cam">${text}</label><input class="file" id="gal" type="file" accept="image/jpeg,image/png,image/webp" multiple><label class="btn" for="gal">Choose photos</label></div>`;
 const onPick = fn => { for (const k of ['#cam', '#gal']) if ($(k)) $(k).onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) act(() => fn(f)); }; };
 const when = t => new Date(t).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+/* from the decision to the free bed */
+const STEPS = ['Decision to discharge', 'Summary ready', 'Senior resident reviewed', 'Consultant signed', 'Bills cleared', 'Bed free'];
+const mins = n => n < 60 ? `${n} min` : `${Math.floor(n / 60)} h ${n % 60} min`;
+const took = s => `${mins(Math.round(((s[5] || Date.now()) - s[0]) / 60000))}${s[5] ? ', bed free' : ' so far'}`;
 async function home() {
   clearTimeout(timer); c = null; view = 'photos'; step = null; editing.clear(); typed.clear();
   if (me.must_change) return newPassword();
@@ -83,7 +88,7 @@ async function home() {
   const st = x => x.status === 'approved' ? '<span class="tag fine">Approved</span>' : x.status === 'submitted' ? (x.yours ? '<span class="tag">Needs your approval</span>' : 'Sent for approval') : x.left ? `<span class="tag">${x.left} to check</span>` : x.facts ? '<span class="tag fine">Ready</span>' : 'Started';
   const open = list.filter(x => x.left || x.yours).length;
   main.innerHTML = `<div class="hero"><div class="hi"><div><h1>${hello()}, ${esc(me.name)}</h1><p class="soft gap">${open ? `${open} case${open > 1 ? 's' : ''} waiting for you.` : list.length ? 'Nothing waiting. Start the next one.' : 'From case sheet to Word file in three steps.'}</p></div>${ART}</div>${pickers('Photograph a case sheet')}</div>
-  ${list.length ? `<h2>Your cases</h2>${list.length > 5 ? '<input id="find" type="search" placeholder="Find by name or IP number" aria-label="Find a case">' : ''}<ul class="cases">${list.map(x => `<li><button data-a="case" data-i="${x.id}"><span class="face k${[...x.id].reduce((n, l) => n + l.charCodeAt(0), 0) % 4}" aria-hidden="true">${esc((x.name.trim()[0] || '?').toUpperCase())}</span><span class="mid"><b>${esc(x.name) || 'No name yet'}</b><br><span class="soft">${x.ipno ? `IP ${esc(x.ipno)}, ` : ''}${when(x.updated)}</span></span><span>${st(x)}</span></button></li>`).join('')}</ul>` : '<ol class="how"><li>Photograph each page</li><li>Check the facts beside the photo</li><li>Sign off and get the Word file</li></ol>'}`;
+  ${list.length ? `<h2>Your cases</h2>${list.length > 5 ? '<input id="find" type="search" placeholder="Find by name or IP number" aria-label="Find a case">' : ''}<ul class="cases">${list.map(x => `<li><button data-a="case" data-i="${x.id}"><span class="face k${[...x.id].reduce((n, l) => n + l.charCodeAt(0), 0) % 4}" aria-hidden="true">${esc((x.name.trim()[0] || '?').toUpperCase())}</span><span class="mid"><b>${esc(x.name) || 'No name yet'}</b><br><span class="soft">${x.ipno ? `IP ${esc(x.ipno)}, ` : ''}${when(x.updated)}${x.steps?.[0] && !x.steps[5] ? `<br>Discharge: ${took(x.steps)}, next ${STEPS[x.steps.findLastIndex(Boolean) + 1].toLowerCase()}` : ''}</span></span><span>${st(x)}</span></button></li>`).join('')}</ul>` : '<ol class="how"><li>Photograph each page</li><li>Check the facts beside the photo</li><li>Sign off and get the Word file</li></ol>'}`;
   if ($('#find')) $('#find').oninput = e => { const q = e.target.value.trim().toLowerCase(); main.querySelectorAll('.cases li').forEach(li => { li.hidden = !li.innerText.toLowerCase().includes(q); }); };
   onPick(async files => {
     const r = await api('POST', '/cases', {name: '', ipno: ''});
@@ -128,10 +133,12 @@ function photos() {
   main.innerHTML = `${lock ? '<h1>Photos</h1><p class="gap">This case is locked. Reopen it from Summary to add pages.</p>' : pickers(c.pages.length ? 'Add the next page' : 'Take a photo')}
   <p id="prog" class="gap" role="status">${n ? `Reading ${n} page${n > 1 ? 's' : ''}. ${me.device ? 'Keep the app open. ' : ''}${left ? 'You can start checking now.' : ''}` : ''}</p>
   ${me.reader || lock ? '' : `<p class="note">Photo reading is off, so you type the facts.${me.device ? ' <button class="bare" data-a="settings">Turn it on</button>' : ''}</p>`}
+  ${lock ? '' : '<div class="row"><input class="file" id="lp" type="file" accept="application/pdf,.pdf" multiple><label class="btn" for="lp">Add lab reports (PDF)</label></div><p class="soft">Printed lab PDFs are read on this device, without AI.</p>'}
   ${bad.length && !lock && me.reader ? `<div class="row"><button data-a="read">Read ${bad.length} page${bad.length > 1 ? 's' : ''} ${bad.some(p => p.status === 'failed') ? 'again' : 'now'}</button></div>` : ''}
   <div class="pages">${c.pages.map(p => `<div>${shot(p)}<p>Page ${p.n}. ${esc(p.status === 'failed' ? p.error : p.status === 'new' && !me.reader ? 'Saved' : STATE[p.status])} ${p.small ? '<span class="tag">Low resolution</span>' : ''}${p.light ? ' <span class="soft">Read by the smaller free model, because today’s limit for the best one is used up.</span>' : ''}</p>${lock || p.status === 'reading' ? '' : `<button class="bare" data-a="drop" data-i="${p.id}">Remove</button>`}</div>`).join('')}</div>
   ${c.pages.length && (c.facts.length || !me.reader) ? `<div class="go"><button class="pri" data-a="go" data-k="${left || !me.reader ? 'check' : 'summary'}">${left ? 'Check the facts' : me.reader ? 'Go to summary' : 'Type the facts'}</button></div>` : ''}`;
   onPick(add);
+  if ($('#lp')) $('#lp').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; act(() => labs(fs)); };
 }
 const jpeg = cv => new Promise(r => cv.toBlob(r, 'image/jpeg', .92));
 async function shrink(f) {
@@ -141,6 +148,28 @@ async function shrink(f) {
   cv.width = Math.round(b.width * k); cv.height = Math.round(b.height * k);
   cv.getContext('2d').drawImage(b, 0, 0, cv.width, cv.height); b.close();
   return jpeg(cv);
+}
+/* results from the laboratory's own PDF. The person compares them with the report once, then adds them together */
+const bareId = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(IP|UHID)+(?=\d)/, '');
+const WHY = {scanned: 'is a scan or photo, with no text to read. Add it as a photo instead.', unsupported: 'has a layout this app can’t read yet. Add a photo of it, or type the results.', 'multi-draw': 'holds samples from more than one time. Add them as separate reports.', 'id-conflict': 'names more than one patient. Nothing was added.'};
+async function labs(files) {
+  const {readPdf, results} = await import('./labpdf.js'), bad = []; let added = 0;
+  for (const f of files) {
+    let r; try { r = await readPdf(f); } catch (e) { bad.push(`${f.name} could not be opened.`); continue; }
+    const list = results(r), ids = {uhid: r.uhid, ipno: r.ip}, clash = Object.keys(ids).find(k => ids[k] && c.identity[k] && bareId(ids[k]) !== bareId(c.identity[k]));
+    if (clash) { bad.push(`${f.name} is for a different ${clash === 'uhid' ? 'UHID' : 'IP number'} (${ids[clash]}). Nothing was added.`); continue; }
+    if (!list.length) { bad.push(`${f.name} ${WHY[r.reason] || WHY.unsupported}`); continue; }
+    const pick = await new Promise(done => {
+      dlg.innerHTML = `<h3>Results from ${esc(f.name)}</h3><p>${[r.uhid && `UHID <b>${esc(r.uhid)}</b>`, r.ip && `IP <b>${esc(r.ip)}</b>`].filter(Boolean).join(', ') || '<b>This report shows no patient number.</b>'} ${list[0].date ? `Collected ${esc(list[0].date)}.` : 'No collection date was found.'}</p><p class="soft">Check that it is this patient, and compare the numbers with the report.${r.ambiguous ? ' Some tests appeared twice with different values and were left out.' : ''} Tests with names the app doesn’t know are not listed.</p>${list.map((x, i) => `<label class="tick"><input type="checkbox" data-l="${i}" checked> ${esc(x.label)}: ${esc(x.value)}</label>`).join('')}<div class="row"><button class="pri" id="ok">Add these results</button><button id="no">Cancel</button></div>`;
+      $('#ok').onclick = () => { done([...dlg.querySelectorAll('[data-l]')].filter(x => x.checked).map(x => list[x.dataset.l])); dlg.close(); };
+      $('#no').onclick = () => dlg.close();
+      dlg.addEventListener('close', () => done([]), {once: true}); dlg.showModal();
+    });
+    for (const x of pick) { c = await api('POST', `/cases/${c.id}/facts`, {section: 'investigations', ...x, ...(me.device ? {src: 'pdf'} : {})}); added++; }
+    const fill = Object.fromEntries(Object.entries(ids).filter(([k, v]) => pick.length && v && !c.identity[k]));
+    if (Object.keys(fill).length) c = await api('PATCH', '/cases/' + c.id, {identity: {...c.identity, ...fill}});
+  }
+  redraw(); say([added ? `${added} result${added > 1 ? 's' : ''} added.` : '', ...bad].filter(Boolean).join(' ')); if (added && !bad.length) $('#msg').className = 'good';
 }
 /* how sharp a photo is: the strength of its finest detail at a fixed size */
 async function sharpness(blob) {
@@ -275,11 +304,13 @@ function summary() {
   ${edit && (left || !c.facts.length) ? `<div class="note err">${left ? `${left} fact${left > 1 ? 's' : ''} still to check.` : 'No facts yet.'}<div class="row"><button data-a="go" data-k="${left || !me.reader ? 'check' : 'photos'}">${left ? 'Continue checking' : me.reader ? 'Add photos' : 'Type the facts'}</button></div></div>` : ''}
   ${edit && other.length ? `<div class="note err"><ul>${other.map(b => `<li>${esc(b)}</li>`).join('')}</ul><div class="row">${c.pages.some(p => p.status !== 'done') && me.reader ? '<button data-a="go" data-k="photos">Go to photos</button>' : '<button data-a="go" data-k="check">Open the facts</button>'}</div></div>` : ''}
   ${edit && c.facts.length && !left && c.missing.length ? `<div class="note"><b>Not found in the case sheet</b><div class="row">${c.missing.map(k => `<button data-a="more" data-k="${k}">Add ${SECTIONS[k].toLowerCase()}</button>`).join('')}${c.missing.includes('dcmeds') && wardMeds().length ? '<button data-a="home2">Pick from the ward medicines</button>' : ''}</div><div class="row"><button class="pri" data-a="none">None of these are in the sheet</button></div></div>` : ''}
+  ${edit && !left ? (q => q.length ? `<div class="note"><h3>Abnormal, and not mentioned</h3><ul>${q.slice(0, 10).map(x => `<li><b>${esc(x.label)}:</b> ${esc(x.value)} (${x.side})</li>`).join('')}</ul><p class="soft gap">These latest results are outside the usual adult range, and the diagnosis and course don’t mention them. Your laboratory’s range may differ.</p></div>` : '')(unmentioned(c)) : ''}
   ${notes.length ? `<div class="note"><h3>Worth a second look</h3><ul>${notes.map(n => { const f = c.facts.find(f => f.id === n.ids[0]); return `<li>${f ? `<b>${esc(f.label || f.value)}:</b> ` : ''}${esc(n.text)}</li>`; }).join('')}</ul><p class="soft gap">Automatic checks. They can be wrong, and they don’t catch everything.</p>${edit ? '<div class="row"><button data-a="go" data-k="check">Open the facts</button></div>' : ''}</div>` : ''}
   ${edit && !left && c.usual?.length ? `<div class="note plain"><h3>Your usual lines</h3><p class="soft">Tap one only if it applies to this patient.</p><div class="chips">${c.usual.map((u, i) => `<button data-a="usual" data-i="${i}">${esc(u.value)}</button>`).join('')}</div>${c.usual.filter(routine).length > 1 ? `<div class="row"><button data-a="usuals">Add all ${c.usual.filter(routine).length} advice and follow-up lines</button></div>` : ''}</div>` : ''}
   ${edit ? `<div class="form two">${fields(PATIENT)}</div><details id="d-team" ${c.identity.dept ? '' : 'open'}><summary>Department and doctors${c.identity.dept ? ': ' + esc(c.identity.dept) : ''}</summary>${me.units?.length ? `<div class="chips">${me.units.map((u, i) => `<button data-a="unit" data-i="${i}">${esc(u.title)}</button>`).join('')}</div>` : ''}<p class="soft gap">Filled in again for you on the next case.${me.device ? ' Save your units in Settings to switch with one tap.' : ''}</p><div class="form two">${fields(TEAM)}</div></details>` : ''}
   <div class="paper">${s.blocks.map(paper).join('')}</div>
   ${edit ? `<details id="d-course"><summary>Write the hospital course as a paragraph</summary><p class="soft">Left empty, the summary lists the course notes by date.</p><textarea id="course" class="gap" rows="6" maxlength="6000" aria-label="Hospital course">${esc(c.course)}</textarea>${me.reader ? '<div class="row"><button data-a="write">Write it from confirmed facts</button></div>' : ''}</details>` : ''}
+  ${me.device ? `<details id="d-steps"><summary>Discharge steps${c.steps[0] ? `: ${took(c.steps)}` : ''}</summary><p class="soft">Tap each step as it happens. Tap the last one again to undo it.</p>${STEPS.map((t, i) => `<div class="r"><div>${t}${c.steps[i] ? `<br><span class="soft">${new Date(c.steps[i]).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}</span>` : ''}</div><button data-a="stage" data-i="${i}" class="${c.steps[i] ? 'bare' : ''}" ${!i || c.steps[0] ? '' : 'disabled'}>${c.steps[i] ? 'Done' : 'Mark'}</button></div>`).join('')}</details>` : ''}
   <details id="d-more"><summary>More</summary>${a.checked ? `<p><b>Reading accuracy:</b> ${right} of ${a.checked} checked facts were right first time (${Math.round(100 * right / a.checked)}%). ${a.corrected} corrected, ${a.removed} removed, ${a.added} added.${a.corrected ? ` The app had flagged ${a.corrected_flagged} of the ${a.corrected} corrected.` : ''}</p>` : ''}<div class="row">${edit && !stop ? '<button data-a="word">Download draft</button>' : ''}${edit && c.owner ? '<button data-a="del">Delete this case</button>' : ''}</div></details>
   ${edit && !me.device ? `<div class="form"><label>Consultant<select id="who"><option value="">Choose</option>${c.consultants.map(u => `<option value="${u.id}" ${u.id === c.consultant || c.consultants.length === 1 ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label></div>` : ''}
   <div class="go">${edit ? (me.device ? `<button class="pri" data-a="approve" ${stop ? 'disabled' : ''}>Sign off and download Word</button>` : `<button class="pri" data-a="submit" ${stop ? 'disabled' : ''}>Send for approval</button>`) : `${c.can_approve ? '<button class="pri" data-a="approve">Approve</button>' : `<button class="pri" data-a="word">Download ${c.approval ? 'Word file' : 'draft'}</button>`}<button data-a="reopen">${c.can_approve ? 'Send back' : 'Reopen to edit'}</button>`}</div>`;
@@ -327,6 +358,7 @@ const DO = {
   home2: () => ask(`<h3>Which go home with the patient?</h3><p class="soft">From the confirmed ward medicines. Tick only what the doctor is continuing. How long to take each is left out, so add it.</p>${wardMeds().map((v, i) => `<div class="pickmed"><input type="checkbox" id="m${i}" aria-label="Continue ${esc(v)}"><input value="${esc(v)}" maxlength="500" aria-label="Medicine as it will be printed"></div>`).join('')}<div class="row"><button class="pri">Add the ticked ones</button>${NO}</div>`, async () => { for (const r of dlg.querySelectorAll('.pickmed')) if (r.children[0].checked && r.children[1].value.trim()) c = await api('POST', `/cases/${c.id}/facts`, {section: 'dcmeds', label: '', value: r.children[1].value.trim(), date: ''}); redraw(); }),
   usual: d => act(async () => { const u = c.usual[d.i]; c = await api('POST', `/cases/${c.id}/facts`, {section: u.section, label: '', value: u.value, date: ''}); redraw(); }),
   today: () => { const d = new Date(), i = $('[data-id=dod]'); i.value = [d.getDate(), d.getMonth() + 1, d.getFullYear() % 100].map(n => String(n).padStart(2, '0')).join('/'); i.onchange(); },
+  stage: d => act(async () => { c = await api('POST', `/cases/${c.id}/step`, {step: +d.i}); redraw(); }),
   jump: () => { const r = main.querySelector('.r.ask, .r.edit'), s = r?.closest('section')?.querySelector('.shot'); if (r) scrollTo({top: r.getBoundingClientRect().top + scrollY - (s ? s.offsetHeight : 0) - 12, behavior: 'smooth'}); },
   match, step: d => { step = d.k; editing.clear(); draw(); scrollTo(0, 0); }, more: d => addBox(d.k),
   same: () => act(async () => { c = await api('PATCH', '/cases/' + c.id, {same_patient: true}); draw(); }),

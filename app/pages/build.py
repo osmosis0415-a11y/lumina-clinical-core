@@ -62,7 +62,7 @@ function settings() {
   main.innerHTML = `<h1>Settings</h1>
   <h2>AI reading</h2><p>${me.free ? 'Connected to Google Gemini, free plan. <b>Practice sheets only.</b> Google may use what you send, and its staff may read it.' : me.reader ? 'Connected. Photos go straight from this device to Anthropic, using your key.' : 'Not connected. You can type the facts yourself, or add your own API key to have photos read.'}</p>
   <form id="kf"><label>API key<input id="kk" type="password" autocomplete="off" placeholder="${me.reader ? 'Saved' : 'AIza… or sk-ant-…'}" required></label><p class="soft">Google Gemini: free key from aistudio.google.com, for practice sheets only. Anthropic: paid, so set a monthly spending limit first. The key is tested, then kept on this device.${me.open ? ' With no password set, anyone who can open this phone could use it.' : ''}</p><div class="row"><button class="pri">Save key</button>${me.reader ? '<button type="button" data-a="nokey">Remove key</button>' : ''}</div></form>
-  <h2>How well it reads</h2><div id="score"></div>${lookup()}
+  <h2>How well it reads</h2><div id="score"></div><div id="beds"></div>${lookup()}
   <h2>Your units</h2><p>Save the department, unit chief, consultants and duty postgraduates once, then fill them in with one tap.</p>
   ${me.units.map(u => `<div class="r"><div><b>${esc(u.title)}</b><br><span class="soft">${esc([u.chief, u.consultant].filter(Boolean).join(', ') || 'No doctors yet')}</span></div><div class="acts"><button class="bare" data-a="editunit" data-i="${u.id}">Edit</button><button class="bare" data-a="dropunit" data-i="${u.id}">Remove</button></div></div>`).join('')}
   <div class="row"><input class="file" id="uw" type="file" accept=".docx"><label class="btn pri" for="uw">Read from an old summary</label><button data-a="editunit">Type it in</button></div><p class="soft gap">Choose a Word file (.docx) of an earlier discharge summary. Only the unit's details are taken. The file is read on this device and is not kept.</p>
@@ -72,7 +72,7 @@ function settings() {
   <h2>Password</h2>${me.open ? '<p>Off. Anyone who can open this phone can open your cases. Set one before any real patient.</p>' : ''}<form id="pf">${me.open ? '' : '<label>Current password<input id="p" type="password" autocomplete="current-password" required></label>'}<label>New password, at least 12 characters<input id="n" type="password" autocomplete="new-password" minlength="12" required></label><p class="soft">Nobody can reset it. If you forget it, the cases on this device are lost.</p><div class="row"><button>${me.open ? 'Set password' : 'Change password'}</button>${me.open ? '' : '<button type="button" data-a="nopass">Turn password off</button>'}</div></form>
   <h2>Erase</h2><div class="row"><button data-a="forgot">Erase everything on this device</button></div>`;
   const on = (f, fn) => { $(f).onsubmit = e => { e.preventDefault(); act(async () => { me = await fn(); settings(); say(f === '#kf' ? 'The key works and is saved.' : 'Saved.'); $('#msg').className = 'good'; }, $(f + ' button')); }; };
-  api('GET', '/score').then(s => { const p = s.all ? Math.floor(100 * s.right / s.all) : 0, el = $('#score'); if (el) el.innerHTML = !s.all ? '<p>Goal: 75% of lines right first time. Your score appears after you check a page read by AI.</p>' : `<p><b>${p}% right first time</b> (${s.right} of ${s.all} lines). Goal: 75%. ${s.all < 100 ? 'Check at least 100 lines before you trust this number.' : p >= 75 ? 'Goal reached on your sheets.' : 'Below the goal.'}</p><progress max="100" value="${p}" aria-label="Lines right first time"></progress><p class="soft">${Object.entries(s.by).sort((a, b) => a[1].right / a[1].all - b[1].right / b[1].all).map(([k, v]) => `${SECTIONS[k]} ${v.right}/${v.all}`).join(', ')}. Lines it missed count as wrong. Every line still needs your check, whatever the score.</p>`; });
+  api('GET', '/score').then(s => { const p = s.all ? Math.floor(100 * s.right / s.all) : 0, el = $('#score'); if (el) el.innerHTML = !s.all ? '<p>Goal: 75% of lines right first time. Your score appears after you check a page read by AI.</p>' : `<p><b>${p}% right first time</b> (${s.right} of ${s.all} lines). Goal: 75%. ${s.all < 100 ? 'Check at least 100 lines before you trust this number.' : p >= 75 ? 'Goal reached on your sheets.' : 'Below the goal.'}</p><progress max="100" value="${p}" aria-label="Lines right first time"></progress><p class="soft">${Object.entries(s.by).sort((a, b) => a[1].right / a[1].all - b[1].right / b[1].all).map(([k, v]) => `${SECTIONS[k]} ${v.right}/${v.all}`).join(', ')}. Lines it missed count as wrong. Every line still needs your check, whatever the score.</p>`; const bd = $('#beds'); if (bd && s.beds) bd.innerHTML = `<h2>Time to discharge</h2><p>Last 7 days: ${s.beds} bed${s.beds > 1 ? 's' : ''} freed, a median of <b>${mins(s.median)}</b> from decision to free bed.</p>`; });
   $('#uw').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) act(async () => { unitForm(await readUnit(f)); }); };
   on('#kf', () => api('POST', '/me', {api: $('#kk').value}));
   on('#df', () => api('POST', '/me', {name: $('#dn').value, hospital: $('#dh').value, approval: $('#da').value}));
@@ -125,7 +125,7 @@ csp = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'
 html = re.sub(r'(href|src)="/', r'\1="./', html).replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="{csp}">\n<meta name="referrer" content="no-referrer">\n<meta name="description" content="Turn case sheet photos into a checked discharge summary, on your own device.">')
 html = html.replace('<script type="module"', '<script src="./jszip.min.js"></script>\n<script type="module"')
 (out / "index.html").write_text(html)
-for name in ("app.css", "hints.js", "abbr.js", "baloo2.woff2", "figtree.woff2", "FONTS-LICENSE.txt", "icon-192.png", "icon-512.png"):
+for name in ("app.css", "hints.js", "abbr.js", "labcheck.js", "labpdf.js", "pdf.min.js", "pdf.worker.min.js", "PDFJS-LICENSE.txt", "baloo2.woff2", "figtree.woff2", "FONTS-LICENSE.txt", "icon-192.png", "icon-512.png"):
     shutil.copy(ROOT / "web" / name, out / name)
 shutil.copy(ROOT / "pages/jszip.min.js", out / "jszip.min.js")
 man = json.loads((ROOT / "web/manifest.webmanifest").read_text())
@@ -134,9 +134,9 @@ for icon in man["icons"]:
     icon["src"] = "." + icon["src"]
 (out / "manifest.webmanifest").write_text(dump(man))
 sw = (ROOT / "web/sw.js").read_text()
-for a, b in (("lumina-shell-6", "lumina-pages-9"),
-             ("['/', '/app.css', '/app.js', '/hints.js', '/abbr.js', '/baloo2.woff2', '/figtree.woff2', '/icon-192.png', '/manifest.webmanifest']",
-              "['', 'app.css', 'app.js', 'hints.js', 'abbr.js', 'units.js', 'baloo2.woff2', 'figtree.woff2', 'local.js', 'reader.js', 'jszip.min.js', 'icon-192.png', 'manifest.webmanifest'].map(f => new URL(f, self.registration.scope).pathname)"),
+for a, b in (("lumina-shell-7", "lumina-pages-10"),
+             ("['/', '/app.css', '/app.js', '/hints.js', '/abbr.js', '/labcheck.js', '/labpdf.js', '/pdf.min.js', '/pdf.worker.min.js', '/baloo2.woff2', '/figtree.woff2', '/icon-192.png', '/manifest.webmanifest']",
+              "['', 'app.css', 'app.js', 'hints.js', 'abbr.js', 'labcheck.js', 'labpdf.js', 'pdf.min.js', 'pdf.worker.min.js', 'units.js', 'baloo2.woff2', 'figtree.woff2', 'local.js', 'reader.js', 'jszip.min.js', 'icon-192.png', 'manifest.webmanifest'].map(f => new URL(f, self.registration.scope).pathname)"),
              ("Nothing from /api is ever stored.", "Clinical data is never stored here."),
              ("k.filter(x => x !== CACHE)", "k.filter(x => x.startsWith('lumina-') && x !== CACHE)")):
     assert sw.count(a) == 1, a

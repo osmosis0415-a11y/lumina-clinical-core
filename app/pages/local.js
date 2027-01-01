@@ -441,11 +441,12 @@ function score() {
       const good = read && f.state === 'ok' && norm(f.value) === norm(f.original), s = by[f.section] ??= {right: 0, all: 0}; s.all++; all++; if (good) { s.right++; right++; }
     }
   }
-  return {right, all, by};
+  const beds = [...cases.values()].map(c => c.steps || []).filter(s => s[0] && s[5] > Date.now() - 7 * 864e5).map(s => Math.round((s[5] - s[0]) / 6e4)).sort((a, b) => a - b), m = beds.length >> 1;
+  return {right, all, by, beds: beds.length, median: beds.length ? beds.length % 2 ? beds[m] : Math.round((beds[m - 1] + beds[m]) / 2) : null};
 }
 function out(c) {
   const done = c.facts.filter(f => f.original != null && f.state !== 'todo'), fixed = done.filter(f => f.state === 'ok' && norm(f.value) !== norm(f.original));
-  return structuredClone({id: c.id, status: c.status, rev: c.rev, identity: c.identity, course: c.course, none: c.none, note: c.note, approval: c.approval, facts: c.facts.map(f => ({...f, own_check: ownCheck(f)})),
+  return structuredClone({id: c.id, status: c.status, rev: c.rev, identity: c.identity, course: c.course, none: c.none, note: c.note, steps: c.steps || [], approval: c.approval, facts: c.facts.map(f => ({...f, own_check: ownCheck(f)})),
     pages: c.pages.map(({id, n, status, error, small, light}) => ({id, n, status, error, small, light})), blockers: blockers(c.facts, judged(c), c.course, c.none, c.same), missing: missing(c.facts, c.none), different_patients: differ(c.pages) && !c.same,
     summary: c.final?.blocks ? c.final : summary(c), accuracy: {checked: done.length, corrected: fixed.length, removed: done.filter(f => f.state === 'no').length, added: c.facts.filter(f => f.second === 'hand').length, corrected_flagged: fixed.filter(f => f.second !== 'same' || !f.sure).length}, usual: c.status === 'open' ? usualLines(c) : [], consultants: [], consultant: null, can_approve: false, owner: true});
 }
@@ -491,7 +492,7 @@ export async function call(method, path, b) {
   }
   if (p === '/bio') { if (method === 'DELETE') { await del('bio'); hasBio = false; } else await addBio(b.password); return who(); }
   if (p === '/backup') { if (open && badPassword(b?.password || '')) stop(422, badPassword(b?.password || '')); return backup(b?.password); }
-  if (p === '/cases' && method === 'GET') return [...cases.values()].sort((a, b) => b.updated - a.updated).map(c => ({id: c.id, name: c.identity.name, ipno: c.identity.ipno, updated: c.updated, status: c.status, facts: c.facts.length, left: c.facts.filter(f => f.state === 'todo').length}));
+  if (p === '/cases' && method === 'GET') return [...cases.values()].sort((a, b) => b.updated - a.updated).map(c => ({id: c.id, name: c.identity.name, ipno: c.identity.ipno, updated: c.updated, status: c.status, facts: c.facts.length, left: c.facts.filter(f => f.state === 'todo').length, steps: c.steps || []}));
   if (p === '/cases') { const usual = [...cases.values()].sort((a, b) => b.updated - a.updated)[0]?.identity, c = {id: id(), status: 'open', rev: 1, identity: {name: b.name.trim(), ipno: b.ipno.trim(), ...Object.fromEntries(USUAL.map(k => [k, usual?.[k] || '']))}, course: '', none: [], same: false, note: '', approval: null, final: null, facts: [], pages: [], history: [], updated: Date.now()}; cases.set(c.id, c); await touch(c); return {id: c.id}; }
   const c = s[0] === 'cases' ? cases.get(s[1]) : [...cases.values()].find(c => (s[0] === 'facts' ? c.facts : c.pages).some(x => x.id === s[1]));
   if (!c) stop(404, 'This case was not found.');
@@ -502,6 +503,11 @@ export async function call(method, path, b) {
     return docx(summary(c), null, c.practice);
   }
   if (s[2] === 'reopen') { Object.assign(c, {status: 'open', approval: null, final: null, note: b.note || ''}); await touch(c); return out(c); }
+  if (s[2] === 'step') {                                          // also after sign-off: bills and the bed come later
+    const t = c.steps ??= [], i = b.step; if (!(i >= 0 && i < 6) || (i && !t[0])) stop(422, 'Mark the decision to discharge first.');
+    if (t[i]) { if (i === t.findLastIndex(Boolean)) t[i] = null; } else t[i] = Date.now();
+    await touch(c); return out(c);
+  }
   if (c.status !== 'open') stop(409, 'This case is locked. Reopen it to make changes.');
   const change = (f, state, n = {}) => {
     const v = {...f, ...Object.fromEntries(Object.entries(n).filter(e => e[1] != null).map(([k, t]) => [k, t.trim()]))};
@@ -528,7 +534,7 @@ export async function call(method, path, b) {
     if (!use.length) stop(422, 'There are no confirmed facts to write from.');
     const text = await ask(models()[isFree() ? 0 : 1], COURSE + JSON.stringify(use)); return {text, stray: stray(text, c.facts)};
   }
-  else if (s[2] === 'facts') { if (b.value.includes('[?]')) stop(422, 'Type what the sheet says in place of [?].'); c.facts.push({id: id(), page: null, section: b.section, label: b.label.trim(), value: b.value.trim(), date: b.date.trim(), original: null, alt: '', part: 0, sure: true, second: 'hand', state: 'ok', ver: 1}); c.none = c.none.filter(x => x !== b.section); }
+  else if (s[2] === 'facts') { if (b.value.includes('[?]')) stop(422, 'Type what the sheet says in place of [?].'); c.facts.push({id: id(), page: null, section: b.section, label: b.label.trim(), value: b.value.trim(), date: b.date.trim(), original: null, alt: '', part: 0, sure: true, second: b.src === 'pdf' ? 'pdf' : 'hand', state: 'ok', ver: 1}); c.none = c.none.filter(x => x !== b.section); }
   else if (s[2] === 'confirm') {
     const fs = b.facts.map(r => [c.facts.find(f => f.id === r.id), r.ver]);
     if (fs.some(([f, v]) => !f || f.ver !== v || f.state !== 'todo')) stop(409, 'Something changed. The latest version is now shown.');
