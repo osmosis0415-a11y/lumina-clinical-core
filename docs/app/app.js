@@ -3,12 +3,15 @@ import {readUnit} from './units.js';
 import {hints} from './hints.js';
 import {find, meanings} from './abbr.js';
 import {unmentioned} from './labcheck.js';
+import {abhaFrom, claimCheck, codes, scheme, suggest} from './claims.js';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const main = $('#main'), dlg = $('#dlg');
 const SECTIONS = {stay: 'Admission details', admdx: 'Admitting diagnosis', diagnosis: 'Final diagnosis', complaints: 'Chief complaints', obstetric: 'Obstetric history', menstrual: 'Menstrual history', past: 'Past and personal history', family: 'Family history', allergy: 'Allergies', exam: 'On examination', investigations: 'Investigations', procedures: 'Operations and procedures', treatment: 'Treatment given', course: 'Course in the hospital', condition: 'Condition at discharge', dcmeds: 'Discharge medicines', advice: 'Discharge advice', followup: 'Follow-up'};
 const PATIENT = {name: 'Patient name', ipno: 'IP number', uhid: 'UHID number', ward: 'Ward', dod: 'Discharge date', guardian: 'Husband or guardian', explained_to: 'Summary explained to'};
 const TEAM = {dept: 'Department', chief: 'Unit chief', consultant: 'Consultants', pgs: 'Duty postgraduates', emergency: 'Emergency contact', explained_by: 'Summary explained by'};
+const CLAIM = {abha: 'ABHA number', abha_addr: 'ABHA address', mobile: 'Mobile number', dob: 'Date of birth', icd: 'ICD-10 code', doatime: 'Time of admission', dodtime: 'Time of discharge', payer: 'Insurer or TPA', policy: 'Policy number', mlc: 'MLC number', regno: 'Consultant’s registration number', hfr: 'Hospital’s facility ID (HFR)'};
+const SCHEME = {pmjay: 'PM-JAY ID', pmcase: 'PM-JAY case ID', package: 'Package booked', address: 'Patient’s address', qual: 'Consultant’s qualification', hosp: 'Hospital address, district and scheme code'};
 let me = null, c = null, view = 'photos', timer = 0, busy = false;
 const typed = new Map();             // text being edited, by fact
 
@@ -295,7 +298,7 @@ async function saveTyped() { for (const t of main.querySelectorAll('[data-t]')) 
 const addBox = k => ask(`<h3>Add to the case</h3><label>Section<select id="aS">${Object.entries(SECTIONS).map(([v, t]) => `<option value="${v}" ${v === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>What the sheet says, one item per line<textarea id="aV" rows="3" required></textarea></label><label>Date, if written<input id="aD" maxlength="40"></label><div class="row"><button class="pri">Add</button>${NO}</div>`, async () => { await addLines($('#aS').value, $('#aV').value, $('#aD').value); redraw(); });
 
 /* ---- summary */
-const fields = o => Object.entries(o).map(([k, t]) => `<label>${t}<input data-id="${k}" value="${esc(c.identity[k])}" autocomplete="off" maxlength="${k === 'dod' ? 40 : /ipno|uhid|ward|emergency/.test(k) ? 80 : k === 'dept' ? 120 : 200}">${k !== 'dod' ? '' : c.identity.dod ? '</span></span>' : '</span><button type="button" data-a="today">Today</button></span>'}</label>`).join('').replaceAll('<input data-id="dod"', '<span class="with"><span class="grow"><input data-id="dod"');
+const fields = o => Object.entries(o).map(([k, t]) => `<label>${t}<input data-id="${k}" value="${esc(c.identity[k])}" autocomplete="off" maxlength="${k === 'dod' ? 40 : /ipno|uhid|ward|emergency/.test(k) || ((k in CLAIM || k in SCHEME) && !['payer', 'address', 'hosp', 'package'].includes(k)) ? 80 : k === 'dept' ? 120 : 200}">${k !== 'dod' ? '' : c.identity.dod ? '</span></span>' : '</span><button type="button" data-a="today">Today</button></span>'}</label>`).join('').replaceAll('<input data-id="dod"', '<span class="with"><span class="grow"><input data-id="dod"');
 const runs = r => r.map(([t, w]) => w === 2 ? `<b><u>${esc(t)}</u></b>` : w ? `<b>${esc(t)}</b>` : esc(t)).join('');
 function paper(b) {
   if (b.title) return `<p class="mid"><b><u>${esc(b.title)}</u></b></p>`;
@@ -304,6 +307,34 @@ function paper(b) {
   if (b.table) return `<div class="scroll"><table>${b.table.map(r => `<tr>${r.map(v => `<th>${esc(v)}</th>`).join('')}</tr>`).join('')}</table></div>`;
   const [l, m, r, g] = b.id;
   return `<table>${l.map((v, i) => `<tr><th>${esc(v)}</th>${i ? '' : `<th rowspan="3">${m.map(esc).join('<br>')}</th>`}<th>${esc(r[i])}</th></tr>`).join('')}${g ? `<tr><th colspan="3">${esc(g)}</th></tr>` : ''}</table>`;
+}
+/* insurance and ABHA: what an insurer's desk would ask for. It never stops a summary from being signed */
+function claimCard(edit) {
+  const r = claimCheck(c), n = r.missing.length + r.warn.length, s = edit ? suggest(c) : [];
+  return `<details id="d-claim"><summary>Insurance and ABHA: ${n ? `${n} to look at` : 'complete'}</summary>
+  ${edit ? '<div class="row"><input class="file" id="abq" type="file" accept="image/*"><label class="btn pri" for="abq">Photograph the ABHA card</label></div><p class="soft">Fills in the patient’s details from the QR code on the card. It is read on this device, and the photo isn’t kept.</p>' : ''}
+  ${r.warn.length ? `<div class="note"><h3>Could hold up the claim</h3><ul>${r.warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+  ${s.length ? `<h3 class="gap">ICD-10 codes for this diagnosis</h3><p class="soft">Suggested from the words of the diagnosis. Tap one only if it is right.</p><div class="chips">${s.map(x => `<button data-a="icd" data-k="${x.code}">${x.code} ${esc(x.name)}${x.general ? ' (general code)' : ''}</button>`).join('')}</div>` : ''}
+  ${r.missing.length ? `<h3 class="gap">Missing from the ${scheme(c) ? 'Ayushman Bharat format' : 'insurers’ standard list'}</h3><ul>${r.missing.map(x => `<li><b>${esc(x.label)}:</b> ${esc(x.fix)}</li>`).join('')}</ul>` : '<p class="gap">Everything on the list is there.</p>'}
+  ${edit ? `<div class="form two">${fields({...CLAIM, ...(scheme(c) ? SCHEME : {})})}</div><p class="soft gap">What you fill in is printed on the summary, apart from the facility ID. Leave out what doesn’t apply.</p>${scheme(c) ? '' : '<div class="row"><button data-a="pmjay">This is an Ayushman Bharat patient</button></div>'}` : ''}
+  ${c.approval ? '<div class="row"><button data-a="abdm">Save ABDM record</button></div><p class="soft">The signed summary in the national health record format, for your hospital’s ABDM-connected software. Saving it doesn’t send it anywhere.</p>' : ''}</details>`;
+}
+async function abhaCard(file) {
+  await import('./jsqr.js');
+  let b; try { b = await createImageBitmap(file, {imageOrientation: 'from-image'}); } catch { throw Error('That file could not be opened. Use a JPEG or PNG photo.'); }
+  const cv = document.createElement('canvas'), x = cv.getContext('2d', {willReadFrequently: true}); let card = null, other = false;
+  for (const [side, crop] of [[1400, 1], [900, 1], [2000, 1], [1200, .6], [600, 1]]) {
+    const k = Math.min(1, side / (Math.max(b.width, b.height) * crop)), w = b.width * crop, h = b.height * crop; cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+    x.drawImage(b, (b.width - w) / 2, (b.height - h) / 2, w, h, 0, 0, cv.width, cv.height);
+    const q = self.jsQR(x.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height); if (q) { card = abhaFrom(q.data); if (card) break; other = true; }
+  }
+  b.close(); if (!card) throw Error(other ? 'That QR code isn’t from an ABHA card.' : 'No QR code was found. Hold the phone closer, keep the card flat and try again.');
+  const id = {...c.identity, abha_name: card.name, abha_sex: card.sex}; for (const k of ['abha', 'abha_addr']) id[k] = card[k]; for (const k of ['name', 'mobile', 'dob']) id[k] ||= card[k];
+  c = await api('PATCH', '/cases/' + c.id, {identity: id});
+  const has = re => c.facts.some(f => f.section === 'stay' && f.state !== 'no' && re.test(f.label)), d = card.dob.split('/').map(Number), now = new Date();
+  if (card.sex && !has(/^(sex|gender)/i)) c = await api('POST', `/cases/${c.id}/facts`, {section: 'stay', label: 'Sex', value: card.sex, date: ''});
+  if (card.dob && !has(/^age/i)) { const y = now.getFullYear() - d[2] - (now.getMonth() + 1 < d[1] || (now.getMonth() + 1 === d[1] && now.getDate() < d[0])); if (y > 0) c = await api('POST', `/cases/${c.id}/facts`, {section: 'stay', label: 'Age', value: `${y} years`, date: ''}); }
+  redraw(); say('Filled in from the ABHA card. Check that it is this patient’s card.'); $('#msg').className = 'good';
 }
 const routine = u => ['advice', 'followup'].includes(u.section);
 /* medicines given by mouth or on the skin in the ward, without their ward dates and durations */
@@ -320,6 +351,7 @@ function summary() {
   ${notes.length ? `<div class="note"><h3>Worth a second look</h3><ul>${notes.map(n => { const f = c.facts.find(f => f.id === n.ids[0]); return `<li>${f ? `<b>${esc(f.label || f.value)}:</b> ` : ''}${esc(n.text)}</li>`; }).join('')}</ul><p class="soft gap">Automatic checks. They can be wrong, and they don’t catch everything.</p>${edit ? '<div class="row"><button data-a="go" data-k="check">Open the facts</button></div>' : ''}</div>` : ''}
   ${edit && !left && c.usual?.length ? `<div class="note plain"><h3>Your usual lines</h3><p class="soft">Tap one only if it applies to this patient.</p><div class="chips">${c.usual.map((u, i) => `<button data-a="usual" data-i="${i}">${esc(u.value)}</button>`).join('')}</div>${c.usual.filter(routine).length > 1 ? `<div class="row"><button data-a="usuals">Add all ${c.usual.filter(routine).length} advice and follow-up lines</button></div>` : ''}</div>` : ''}
   ${edit ? `<div class="form two">${fields(PATIENT)}</div><details id="d-team" ${c.identity.dept ? '' : 'open'}><summary>Department and doctors${c.identity.dept ? ': ' + esc(c.identity.dept) : ''}</summary>${me.units?.length ? `<div class="chips">${me.units.map((u, i) => `<button data-a="unit" data-i="${i}">${esc(u.title)}</button>`).join('')}</div>` : ''}<p class="soft gap">Filled in again for you on the next case.${me.device ? ' Save your units in Settings to switch with one tap.' : ''}</p><div class="form two">${fields(TEAM)}</div></details>` : ''}
+  ${c.facts.length ? claimCard(edit) : ''}
   <div class="paper">${s.blocks.map(paper).join('')}</div>
   ${edit ? `<details id="d-course"><summary>Write the hospital course as a paragraph</summary><p class="soft">Left empty, the summary lists the course notes by date.</p><textarea id="course" class="gap" rows="6" maxlength="6000" aria-label="Hospital course">${esc(c.course)}</textarea>${me.reader ? '<div class="row"><button data-a="write">Write it from confirmed facts</button></div>' : ''}</details>` : ''}
   ${me.device ? `<details id="d-steps"><summary>Discharge steps${c.steps[0] ? `: ${took(c.steps)}` : ''}</summary><p class="soft">Tap each step as it happens. Tap the last one again to undo it.</p>${STEPS.map((t, i) => `<div class="r"><div>${t}${c.steps[i] ? `<br><span class="soft">${new Date(c.steps[i]).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}</span>` : ''}</div><button data-a="stage" data-i="${i}" class="${c.steps[i] ? 'bare' : ''}" ${!i || c.steps[0] ? '' : 'disabled'}>${c.steps[i] ? 'Done' : 'Mark'}</button></div>`).join('')}</details>` : ''}
@@ -327,7 +359,8 @@ function summary() {
   ${edit && !me.device ? `<div class="form"><label>Consultant<select id="who"><option value="">Choose</option>${c.consultants.map(u => `<option value="${u.id}" ${u.id === c.consultant || c.consultants.length === 1 ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label></div>` : ''}
   <div class="go">${edit ? (me.device ? `<button class="pri" data-a="approve" ${stop ? 'disabled' : ''}>Sign off and download Word</button>` : `<button class="pri" data-a="submit" ${stop ? 'disabled' : ''}>Send for approval</button>`) : `${c.can_approve ? '<button class="pri" data-a="approve">Approve</button>' : `<button class="pri" data-a="word">Download ${c.approval ? 'Word file' : 'draft'}</button>`}<button data-a="reopen">${c.can_approve ? 'Send back' : 'Reopen to edit'}</button>`}</div>`;
   for (const k of kept) if ($('#' + k)) $('#' + k).open = true;
-  main.querySelectorAll('[data-id]').forEach(i => i.onchange = () => save({identity: Object.fromEntries([...main.querySelectorAll('[data-id]')].map(x => [x.dataset.id, x.value]))}));
+  main.querySelectorAll('[data-id]').forEach(i => i.onchange = () => save({identity: {...c.identity, ...Object.fromEntries([...main.querySelectorAll('[data-id]')].map(x => [x.dataset.id, x.value]))}}));
+  if ($('#abq')) $('#abq').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) act(async () => { await saving; await abhaCard(f); }); };
   if ($('#course')) $('#course').onchange = e => save({course: e.target.value});
 }
 /* saves in order, without redrawing under the person's cursor */
@@ -356,7 +389,13 @@ const DO = {
   usuals: () => act(async () => { for (const u of c.usual.filter(routine)) c = await api('POST', `/cases/${c.id}/facts`, {section: u.section, label: '', value: u.value, date: ''}); redraw(); }),
   home2: () => ask(`<h3>Which go home with the patient?</h3><p class="soft">From the confirmed ward medicines. Tick only what the doctor is continuing. How long to take each is left out, so add it.</p>${wardMeds().map((v, i) => `<div class="pickmed"><input type="checkbox" id="m${i}" aria-label="Continue ${esc(v)}"><input value="${esc(v)}" maxlength="500" aria-label="Medicine as it will be printed"></div>`).join('')}<div class="row"><button class="pri">Add the ticked ones</button>${NO}</div>`, async () => { for (const r of dlg.querySelectorAll('.pickmed')) if (r.children[0].checked && r.children[1].value.trim()) c = await api('POST', `/cases/${c.id}/facts`, {section: 'dcmeds', label: '', value: r.children[1].value.trim(), date: ''}); redraw(); }),
   usual: d => act(async () => { const u = c.usual[d.i]; c = await api('POST', `/cases/${c.id}/facts`, {section: u.section, label: '', value: u.value, date: ''}); redraw(); }),
-  today: () => { const d = new Date(), i = $('[data-id=dod]'); i.value = [d.getDate(), d.getMonth() + 1, d.getFullYear() % 100].map(n => String(n).padStart(2, '0')).join('/'); i.onchange(); },
+  icd: d => act(async () => { await saving; c = await api('PATCH', '/cases/' + c.id, {identity: {...c.identity, icd: [...codes(c.identity.icd), d.k].join(', ')}}); redraw(); }),
+  pmjay: () => act(async () => { await saving; c = await api('PATCH', '/cases/' + c.id, {identity: {...c.identity, payer: 'Ayushman Bharat (PM-JAY)'}}); redraw(); }),
+  abdm: () => act(async () => {
+    const {record} = await import('./fhir.js'), u = URL.createObjectURL(new Blob([JSON.stringify(record(c, me), null, 1)], {type: 'application/fhir+json'})), a = document.createElement('a');
+    a.href = u; a.download = 'ABDM discharge record.json'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+  }),
+  today: () => { const d = new Date(), i = $('[data-id=dod]'), t = $('[data-id=dodtime]'); if (t && !t.value) t.value = [d.getHours(), d.getMinutes()].map(n => String(n).padStart(2, '0')).join(':'); i.value = [d.getDate(), d.getMonth() + 1, d.getFullYear() % 100].map(n => String(n).padStart(2, '0')).join('/'); i.onchange(); },
   stage: d => act(async () => { c = await api('POST', `/cases/${c.id}/step`, {step: +d.i}); redraw(); }),
   jump: () => { const r = main.querySelector('.r.ask, .r.edit'), s = r?.closest('section')?.querySelector('.shot'); if (r) scrollTo({top: r.getBoundingClientRect().top + scrollY - (s ? s.offsetHeight : 0) - 12, behavior: 'smooth'}); },
   match, step: d => { step = d.k; editing.clear(); draw(); scrollTo(0, 0); }, more: d => addBox(d.k),
