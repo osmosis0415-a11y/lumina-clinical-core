@@ -21,8 +21,26 @@ IDENTITY = {"name": "Patient name", "ipno": "IP number", "uhid": "UHID number", 
             "dod": "Discharge date",
             "guardian": "Husband or guardian", "dept": "Department", "chief": "Unit chief", "consultant": "Consultants",
             "pgs": "Duty postgraduates", "emergency": "Emergency contact", "explained_by": "Summary explained by",
-            "explained_to": "Summary explained to"}
-USUAL = ("dept", "chief", "consultant", "pgs", "emergency", "explained_by")      # carried over from the last case
+            "explained_to": "Summary explained to",
+            # for insurance and ABDM; printed only when filled in
+            "mobile": "Mobile number",
+            "dob": "Date of birth",
+            "abha": "ABHA number",
+            "abha_addr": "ABHA address",
+            "doatime": "Time of admission",
+            "dodtime": "Time of discharge",
+            "mlc": "MLC number",
+            "payer": "Insurer or TPA",
+            "policy": "Policy number",
+            "icd": "ICD-10 code",
+            "regno": "Consultant’s registration number",
+            "hfr": "Hospital’s facility ID (HFR)",
+            "abha_name": "Name on the ABHA card", "abha_sex": "Sex on the ABHA card",
+            "pmjay": "PM-JAY ID", "pmcase": "PM-JAY case ID", "package": "Package booked", "address": "Patient’s address", "qual": "Consultant’s qualification", "hosp": "Hospital address, district and scheme code"}
+CLAIM = (("mobile", "MOBILE"), ("dob", "DATE OF BIRTH"), ("doatime", "TIME OF ADMISSION"), ("dodtime", "TIME OF DISCHARGE"), ("abha", "ABHA NUMBER"), ("abha_addr", "ABHA ADDRESS"), ("mlc", "MLC NO"),
+         ("payer", "INSURER"), ("policy", "POLICY NO"), ("regno", "CONSULTANT REG NO"), ("qual", "CONSULTANT QUALIFICATION"), ("pmjay", "PM-JAY ID"), ("pmcase", "PM-JAY CASE ID"),
+         ("package", "PACKAGE BOOKED"), ("address", "ADDRESS"), ("hosp", "HOSPITAL ADDRESS AND CODE"))
+USUAL = ("dept", "chief", "consultant", "pgs", "emergency", "explained_by", "regno", "hfr", "qual", "hosp")      # carried over from the last case
 # Blood results are set out as dated tables. A test whose name is not here is printed on its own line, never dropped.
 # Each column is [heading, names, units]. A unit is [text, lowest, highest]: when the sheet gives bare numbers, a unit is
 # added to the heading only if every number in the column fits that unit and no other. The gaps between ranges are
@@ -330,9 +348,14 @@ def build(identity, facts, course, hospital):
     for key, title in (("chief", "ADMITTING UNIT CHIEF"), ("consultant", "ADMITTING CONSULTANT")):
         if who[key]:
             out.append({"line": [[f"{title}: {who[key]}", 1]]})
+    extra = [f"{title}: {who[key]}" for key, title in CLAIM if who[key]]
+    if extra:
+        out.append({"line": [["   ".join(extra), 1]]})
     out.extend({"line": [[_line(f), 0]]} for f in stay)
     section("ADMITTING DIAGNOSIS", ["admdx"], 1)
     section("FINAL DIAGNOSIS", ["diagnosis"], 1)
+    if who["icd"]:
+        out.append({"line": [[f"ICD-10: {who['icd']}", 1]]})
     section("Chief complaints", ["complaints"])
     section("OBSTETRIC HISTORY", ["obstetric"])
     section("MENSTRUAL HISTORY", ["menstrual"])
@@ -377,6 +400,8 @@ def build(identity, facts, course, hospital):
                        ("explained_by", "SUMMARY EXPLAINED BY"), ("explained_to", "SUMMARY EXPLAINED TO")):
         if who[key] or key == "consultant":
             out.append({"line": [[f"{title}: {who[key]}", 1]]})
+    if who["pmjay"]:
+        out.extend({"line": [[x, 1]]} for x in ("NAME AND SIGNATURE OF PMAM:", "NAME AND SIGNATURE OR THUMB IMPRESSION OF PATIENT OR ATTENDANT:"))
     return {"hospital": hospital, "blocks": out}
 
 

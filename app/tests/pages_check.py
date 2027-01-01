@@ -87,7 +87,7 @@ with sync_playwright() as p:
     ctx.route("https://api.anthropic.com/**", anthropic)
     ctx.route("https://generativelanguage.googleapis.com/**", gemini)
     g, errors = ctx.new_page(), []
-    g.on("pageerror", lambda e: errors.append(str(e)))
+    g.on("pageerror", lambda e: errors.append(str(e) + " @ " + (e.stack or "")[-330:]))
     g.on("console", lambda m: m.type == "error" and not any(x in m.text for x in ("529", "429", "404", "400")) and errors.append(m.text))
     g.goto(URL)
     g.wait_for_selector("button:text-is('Start')")
@@ -223,12 +223,40 @@ with sync_playwright() as p:
     g.click("text=I read it, use it")
     g.wait_for_selector("dialog:not([open])", state="attached")
     g.wait_for_timeout(300)
+    import qrcode                                             # a fictional ABHA card, photographed at a slant
+    qr = qrcode.make(json.dumps({"hidn": "91-0000-0000-0000", "hid": "test.person@sbx", "name": "Test Person", "gender": "F", "statelgd": "36", "distlgd": "500", "dob": "12/1/1981", "mobile": "9000000000", "address": "Fictional street, no house"})).convert("RGB")
+    card = Image.new("RGB", (1700, 1100), "#dfe8f5"); card.paste(qr.resize((520, 520)), (1050, 330)); card.rotate(7, expand=True, fillcolor="#776655").filter(ImageFilter.GaussianBlur(1.5)).save(out / "abha.jpg", quality=80)
+    g.click("#d-claim summary")
+    g.set_input_files("#abq", out / "in0.jpg")
+    g.wait_for_selector("text=No QR code was found")
+    g.set_input_files("#abq", out / "abha.jpg")
+    g.wait_for_selector("text=Filled in from the ABHA card")
+    assert g.input_value("[data-id=abha]") == "91-0000-0000-0000" and g.input_value("[data-id=mobile]") == "9000000000"
+    print("codes offered:", g.locator("[data-a=icd]").all_inner_texts(), "| claim:", g.locator("#d-claim li").all_inner_texts())
+    g.screenshot(path=out / "p14.png", full_page=True)
+    if g.locator("[data-a=icd]").count():
+        g.click("[data-a=icd] >> nth=0")
+        g.wait_for_selector(".paper >> text=ICD-10:")
+    g.click("text=This is an Ayushman Bharat patient")
+    g.fill("[data-id=pmjay]", "PMJAYTEST1")
+    for k, v in {"dod": "08/11/26", "regno": "TEST-0001", "hfr": "IN0000000000", "doatime": "16:30", "dodtime": "11:00"}.items():
+        g.fill(f"[data-id={k}]", v)
+    g.evaluate("document.activeElement.blur()")
+    g.wait_for_selector(".paper >> text=TIME OF ADMISSION: 16:30")
     g.click("text=Sign off and download Word")
     with g.expect_download() as d:
         g.click("dialog button:text-is('Sign off')")
     g.wait_for_selector("text=Signed off by Dr Test", timeout=15000)
     g.screenshot(path=out / "p3.png", full_page=True)
     d.value.save_as(out / "pages.docx")
+    g.click("#d-claim summary") if not g.locator("#d-claim[open]").count() else None
+    try:
+        with g.expect_download(timeout=5000) as j:
+            g.click("text=Save ABDM record")
+    except Exception as x:
+        raise AssertionError(g.inner_text("#msg")) from x
+    j.value.save_as(out / "abdm.json")
+    print("abdm:", len(json.loads((out / "abdm.json").read_text())["entry"]), "entries")
     doc = Document(out / "pages.docx")
     words = "\n".join(x.text for x in doc.paragraphs)
     assert "Ceftriaxone 1 g" in words and "7 g" not in words and "Signed off in Lumina by Dr Test" in words

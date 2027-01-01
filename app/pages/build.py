@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from lumina import ai            # noqa: E402
-from lumina.clinical import IDENTITY, PANELS, SECTIONS, USUAL   # noqa: E402
+from lumina.clinical import CLAIM, IDENTITY, PANELS, SECTIONS, USUAL   # noqa: E402
 
 out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
@@ -117,7 +117,7 @@ for name in ("local.js", "units.js"):
 dump = lambda v: json.dumps(v, ensure_ascii=False)
 (out / "reader.js").write_text("/* Made by build.py from lumina/ai.py */\n" + "".join(
     f"export const {n} = {dump(v)};\n" for n, v in {
-        "SECTIONS": SECTIONS, "IDENTITY": IDENTITY, "USUAL": USUAL, "PANELS": PANELS, "FIRST": ai.FIRST, "SECOND": ai.SECOND, "CLOSE_UPS": ai.CLOSE_UPS, "COURSE": ai.COURSE,
+        "SECTIONS": SECTIONS, "IDENTITY": IDENTITY, "USUAL": USUAL, "CLAIM": CLAIM, "PANELS": PANELS, "FIRST": ai.FIRST, "SECOND": ai.SECOND, "CLOSE_UPS": ai.CLOSE_UPS, "COURSE": ai.COURSE,
         "FIRST_SCHEMA": ai.FIRST_SCHEMA, "SECOND_SCHEMA": ai.SECOND_SCHEMA}.items()))
 html = (ROOT / "web/index.html").read_text()
 csp = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' "
@@ -125,7 +125,7 @@ csp = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'
 html = re.sub(r'(href|src)="/', r'\1="./', html).replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="{csp}">\n<meta name="referrer" content="no-referrer">\n<meta name="description" content="Turn case sheet photos into a checked discharge summary, on your own device.">')
 html = html.replace('<script type="module"', '<script src="./jszip.min.js"></script>\n<script type="module"')
 (out / "index.html").write_text(html)
-for name in ("app.css", "hints.js", "abbr.js", "labcheck.js", "labpdf.js", "pdf.min.js", "pdf.worker.min.js", "PDFJS-LICENSE.txt", "baloo2.woff2", "figtree.woff2", "FONTS-LICENSE.txt", "icon-192.png", "icon-512.png"):
+for name in ("app.css", "hints.js", "abbr.js", "labcheck.js", "claims.js", "fhir.js", "jsqr.js", "JSQR-LICENSE.txt", "labpdf.js", "pdf.min.js", "pdf.worker.min.js", "PDFJS-LICENSE.txt", "baloo2.woff2", "figtree.woff2", "FONTS-LICENSE.txt", "icon-192.png", "icon-512.png"):
     shutil.copy(ROOT / "web" / name, out / name)
 shutil.copy(ROOT / "pages/jszip.min.js", out / "jszip.min.js")
 man = json.loads((ROOT / "web/manifest.webmanifest").read_text())
@@ -134,9 +134,9 @@ for icon in man["icons"]:
     icon["src"] = "." + icon["src"]
 (out / "manifest.webmanifest").write_text(dump(man))
 sw = (ROOT / "web/sw.js").read_text()
-for a, b in (("lumina-shell-7", "lumina-pages-10"),
-             ("['/', '/app.css', '/app.js', '/hints.js', '/abbr.js', '/labcheck.js', '/labpdf.js', '/pdf.min.js', '/pdf.worker.min.js', '/baloo2.woff2', '/figtree.woff2', '/icon-192.png', '/manifest.webmanifest']",
-              "['', 'app.css', 'app.js', 'hints.js', 'abbr.js', 'labcheck.js', 'labpdf.js', 'pdf.min.js', 'pdf.worker.min.js', 'units.js', 'baloo2.woff2', 'figtree.woff2', 'local.js', 'reader.js', 'jszip.min.js', 'icon-192.png', 'manifest.webmanifest'].map(f => new URL(f, self.registration.scope).pathname)"),
+for a, b in (("lumina-shell-8", "lumina-pages-11"),
+             ("['/', '/app.css', '/app.js', '/hints.js', '/abbr.js', '/labcheck.js', '/claims.js', '/fhir.js', '/jsqr.js', '/labpdf.js', '/pdf.min.js', '/pdf.worker.min.js', '/baloo2.woff2', '/figtree.woff2', '/icon-192.png', '/manifest.webmanifest']",
+              "['', 'app.css', 'app.js', 'hints.js', 'abbr.js', 'labcheck.js', 'claims.js', 'fhir.js', 'jsqr.js', 'labpdf.js', 'pdf.min.js', 'pdf.worker.min.js', 'units.js', 'baloo2.woff2', 'figtree.woff2', 'local.js', 'reader.js', 'jszip.min.js', 'icon-192.png', 'manifest.webmanifest'].map(f => new URL(f, self.registration.scope).pathname)"),
              ("Nothing from /api is ever stored.", "Clinical data is never stored here."),
              ("k.filter(x => x !== CACHE)", "k.filter(x => x.startsWith('lumina-') && x !== CACHE)")):
     assert sw.count(a) == 1, a

@@ -54,7 +54,7 @@ FIRST = f"""You are transcribing one page of a handwritten hospital case sheet f
 - On a drug chart give one item per medicine with its dose, route, how often and start date. Leave out the times and signatures of doses given. If the chart says HOLD or STOP, or a line is drawn through the remaining days, add that word and the date to value.
 - When a result is headed repeat, or a circled R, start its label with "Repeat". Give a date only when the page ties the result to that date.
 - Medicines ordered for home at discharge are dcmeds, not treatment. Daily progress notes, including vitals in them, are course.
-- Use stay only for age, sex, admission date and discharge date.
+- Use stay only for age, sex, admission date and discharge date (each with its time, when written) and a medico-legal (MLC) number.
 - Use diagnosis for the final diagnosis, or for the only one written. Use admdx only when a separate admitting or provisional diagnosis is also written.
 - For a table of results, give one item per result, with the test's short name as label and its column or row date as date. If the unit is written beside the result or in the table's heading, put it after the number in value. Never add a unit that is not written.
 - Start the label of every urine result with "Urine", such as "Urine WBC".

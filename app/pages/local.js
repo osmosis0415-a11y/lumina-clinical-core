@@ -1,5 +1,5 @@
 /* Everything the server does, done on this device instead. Records are encrypted with the owner's password. */
-import {FIRST, SECOND, CLOSE_UPS, COURSE, FIRST_SCHEMA, SECOND_SCHEMA, SECTIONS, IDENTITY, USUAL, PANELS} from './reader.js';
+import {FIRST, SECOND, CLOSE_UPS, COURSE, FIRST_SCHEMA, SECOND_SCHEMA, SECTIONS, IDENTITY, USUAL, CLAIM, PANELS} from './reader.js';
 
 const CRITICAL = new Set(['allergy', 'admdx', 'diagnosis', 'investigations', 'treatment', 'dcmeds', 'procedures']);
 const ESSENTIAL = ['allergy', 'diagnosis', 'condition', 'dcmeds', 'advice', 'followup'];
@@ -131,8 +131,9 @@ export function build(identity, facts, course, hospital) {
   out.push({id: [[`NAME: ${who.name}`, `AGE: ${take(/^age/)}`, `SEX: ${take(/^(sex|gender)/)}`], [`IP. NO: ${who.ipno}`, `UHID NO: ${who.uhid}`], [`WARD: ${who.ward}`, `DOA: ${take(/admi|^doa/)}`, `DOD: ${take(/discharge|^dod/) || who.dod}`], who.guardian ? `${husband}: ${who.guardian}` : '']});
   out.push({title: 'DISCHARGE SUMMARY'});
   for (const [k, t] of [['chief', 'ADMITTING UNIT CHIEF'], ['consultant', 'ADMITTING CONSULTANT']]) if (who[k]) out.push({line: [[`${t}: ${who[k]}`, 1]]});
+  const extra = CLAIM.filter(([k]) => who[k]).map(([k, t]) => `${t}: ${who[k]}`); if (extra.length) out.push({line: [[extra.join('   '), 1]]});
   for (const f of stay) out.push({line: [[line(f), 0]]});
-  for (const [t, k, b] of [['ADMITTING DIAGNOSIS', 'admdx', 1], ['FINAL DIAGNOSIS', 'diagnosis', 1], ['Chief complaints', 'complaints', 0], ['OBSTETRIC HISTORY', 'obstetric', 0], ['MENSTRUAL HISTORY', 'menstrual', 0], ['PAST HISTORY', 'past', 0], ['FAMILY HISTORY', 'family', 0], ['ALLERGIES', 'allergy', 1]]) section(t, items(k), b);
+  for (const [t, k, b] of [['ADMITTING DIAGNOSIS', 'admdx', 1], ['FINAL DIAGNOSIS', 'diagnosis', 1], ['Chief complaints', 'complaints', 0], ['OBSTETRIC HISTORY', 'obstetric', 0], ['MENSTRUAL HISTORY', 'menstrual', 0], ['PAST HISTORY', 'past', 0], ['FAMILY HISTORY', 'family', 0], ['ALLERGIES', 'allergy', 1]]) { section(t, items(k), b); if (k === 'diagnosis' && who.icd) out.push({line: [[`ICD-10: ${who.icd}`, 1]]}); }
   const exam = confirmed(facts, 'exam'), vital = ranked(exam.filter(f => /^(pulse|pr|hr|bp|temp|temperature|rr|spo2|grbs)\b/.test(norm(f.label))), VITALS), general = exam.filter(f => !vital.includes(f) && /^(general|ge|gc|)$|general/.test(norm(f.label)));
   if (exam.length) {
     out.push({line: [['ON EXAMINATION: ', 1], [general.map(f => f.value).join(' '), 0]]});
@@ -159,6 +160,7 @@ export function build(identity, facts, course, hospital) {
   section('FOLLOW UP', items('followup'), 1);
   out.push({gap: 1});
   for (const [k, t] of [['pgs', 'DUTY POST GRADUATES'], ['consultant', 'SIGNATURE OF CONSULTANTS'], ['chief', 'SIGNATURE OF UNIT CHIEF'], ['explained_by', 'SUMMARY EXPLAINED BY'], ['explained_to', 'SUMMARY EXPLAINED TO']]) if (who[k] || k === 'consultant') out.push({line: [[`${t}: ${who[k]}`, 1]]});
+  if (who.pmjay) for (const x of ['NAME AND SIGNATURE OF PMAM:', 'NAME AND SIGNATURE OR THUMB IMPRESSION OF PATIENT OR ATTENDANT:']) out.push({line: [[x, 1]]});
   return {hospital, blocks: out};
 }
 
@@ -446,7 +448,7 @@ function score() {
 }
 function out(c) {
   const done = c.facts.filter(f => f.original != null && f.state !== 'todo'), fixed = done.filter(f => f.state === 'ok' && norm(f.value) !== norm(f.original));
-  return structuredClone({id: c.id, status: c.status, rev: c.rev, identity: c.identity, course: c.course, none: c.none, note: c.note, steps: c.steps || [], approval: c.approval, facts: c.facts.map(f => ({...f, own_check: ownCheck(f)})),
+  return structuredClone({id: c.id, status: c.status, rev: c.rev, identity: c.identity, course: c.course, none: c.none, note: c.note, steps: c.steps || [], practice: !!c.practice, approval: c.approval, facts: c.facts.map(f => ({...f, own_check: ownCheck(f)})),
     pages: c.pages.map(({id, n, status, error, small, light}) => ({id, n, status, error, small, light})), blockers: blockers(c.facts, judged(c), c.course, c.none, c.same), missing: missing(c.facts, c.none), different_patients: differ(c.pages) && !c.same,
     summary: c.final?.blocks ? c.final : summary(c), accuracy: {checked: done.length, corrected: fixed.length, removed: done.filter(f => f.state === 'no').length, added: c.facts.filter(f => f.second === 'hand').length, corrected_flagged: fixed.filter(f => f.second !== 'same' || !f.sure).length}, usual: c.status === 'open' ? usualLines(c) : [], consultants: [], consultant: null, can_approve: false, owner: true});
 }
@@ -544,7 +546,7 @@ export async function call(method, path, b) {
   else if (s[2] === 'approve') {
     if (c.rev !== b.rev) stop(409, 'This case changed. Check it again.');
     const no = out(c).blockers; if (!c.identity.name) no.push('The patient’s name is missing.'); if (no.length) stop(422, no.join(' '));
-    c.final = summary(c); c.status = 'approved'; c.note = '';
+    c.final = summary(c); c.status = 'approved'; c.note = ''; if (c.steps?.[0]) c.steps[1] ??= Date.now();
     c.approval = {name: me.name, at: new Date().toLocaleString('en-GB', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}).replace(',', '')};
   }
   else stop(404, 'Not found.');
